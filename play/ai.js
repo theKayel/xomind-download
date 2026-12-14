@@ -503,6 +503,40 @@
       w1: arr(this.w1), b1: arr(this.b1), w2: arr(this.w2), b2: this.b2 };
   };
 
+  /* what this brain knows, in a form a worker can send back */
+  Brain.prototype.exportSparse = function () {
+    var codes = [], vals = [], visits = [];
+    for (var i = 0; i < this.seenN; i++) {
+      var c = this.seen[i];
+      codes.push(c);
+      vals.push(Math.round(this.tbl[c] * 10000) / 10000);
+      visits.push(this.visits[c]);
+    }
+    return { codes: codes, vals: vals, visits: visits };
+  };
+
+  /* fold several workers' tables into this one: each position takes the
+   * visit-weighted average of what the workers learned about it */
+  Brain.prototype.mergeSparse = function (list) {
+    var acc = new Float64Array(NCODES), wsum = new Float64Array(NCODES);
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      if (!t || !t.codes) continue;
+      for (var j = 0; j < t.codes.length; j++) {
+        var c = t.codes[j], w = t.visits ? t.visits[j] : 1;
+        acc[c] += t.vals[j] * w;
+        wsum[c] += w;
+      }
+    }
+    for (var k = 0; k < NCODES; k++) {
+      if (wsum[k] > 0) {
+        this.tbl[k] = acc[k] / wsum[k];
+        if (!this.seenFlag[k]) { this.seenFlag[k] = 1; this.seen[this.seenN++] = k; }
+      }
+    }
+    return this.seenN;
+  };
+
   Brain.prototype.load = function (o) {
     if (!o || o.v !== 4) return false;
     this.eps = o.eps != null ? o.eps : this.eps;
