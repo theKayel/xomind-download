@@ -102,6 +102,96 @@
     return b;
   }
 
+  /* ---------- fast table over 3^9 perspective codes ----------
+   * A position is encoded as a base-3 number, digit i = cell i seen from the
+   * player to move (0 empty, 1 mine, 2 theirs). That is at most 19683 codes, so
+   * values live in a Float64Array: one array read per lookup, no Map, no
+   * strings. CANON maps a code to the smallest code in its 8-way symmetry
+   * orbit, which keeps the symmetry sharing the old string keys had. */
+  var POW3 = [1, 3, 9, 27, 81, 243, 729, 2187, 6561];
+  var NCODES = 19683;
+  var CANON = null, FLIP = null, FULLC = null, WIN1 = null, EMPTYM = null, BITIDX = null;
+
+  function buildTables() {
+    if (CANON) return;
+    var c, i, k, L;
+    FLIP = new Int32Array(NCODES);
+    FULLC = new Uint8Array(NCODES);
+    WIN1 = new Uint8Array(NCODES);
+    EMPTYM = new Int32Array(NCODES);
+    BITIDX = new Int32Array(512);
+    for (i = 0; i < 9; i++) BITIDX[1 << i] = i;
+    var dig = new Int32Array(9), tmp = new Int32Array(9);
+    for (c = 0; c < NCODES; c++) {
+      var x = c;
+      for (i = 0; i < 9; i++) { dig[i] = x % 3; x = (x - dig[i]) / 3; }
+      var f = 0, full = 1, mask = 0;
+      for (i = 0; i < 9; i++) {
+        f += (dig[i] === 0 ? 0 : (dig[i] === 1 ? 2 : 1)) * POW3[i];
+        if (dig[i] === 0) { full = 0; mask |= 1 << i; }
+      }
+      FLIP[c] = f; FULLC[c] = full; EMPTYM[c] = mask;
+      var w = 0;
+      for (k = 0; k < 8; k++) {
+        L = LINES[k];
+        if (dig[L[0]] === 1 && dig[L[1]] === 1 && dig[L[2]] === 1) { w = 1; break; }
+      }
+      WIN1[c] = w;
+    }
+    EXACT = new Float32Array(NCODES);
+    EXACT_SET = new Uint8Array(NCODES);
+    CANON = new Int32Array(NCODES);
+    for (c = 0; c < NCODES; c++) {
+      var xx = c;
+      for (i = 0; i < 9; i++) { dig[i] = xx % 3; xx = (xx - dig[i]) / 3; }
+      var best = c;
+      for (k = 0; k < 8; k++) {
+        var pp = PERMS[k].p;
+        for (i = 0; i < 9; i++) tmp[pp[i]] = dig[i];
+        var sc = 0;
+        for (i = 0; i < 9; i++) sc += tmp[i] * POW3[i];
+        if (sc < best) best = sc;
+      }
+      CANON[c] = best;
+    }
+  }
+
+  /* Exact value of a position: what the rules guarantee, solved once per code
+   * and memoised. The learner never has to be right for the opponent to be
+   * safe: the decision comes from this, and the learned table only breaks ties
+   * between moves that are already equally good. */
+  var EXACT = null, EXACT_SET = null;
+  function exactValue(c) {
+    if (EXACT_SET[c]) return EXACT[c];
+    var m = EMPTYM[c], best = -2;
+    while (m) {
+      var bit = m & -m; m ^= bit;
+      var child = c + POW3[BITIDX[bit]];
+      var v;
+      if (WIN1[child]) v = 1;
+      else if (FULLC[child]) v = 0;
+      else v = -exactValue(FLIP[child]);
+      if (v > best) best = v;
+    }
+    if (best < -1.5) best = 0;
+    EXACT[c] = best; EXACT_SET[c] = 1;
+    return best;
+  }
+
+  function codeOf(b, me) {
+    var c = 0;
+    for (var i = 0; i < 9; i++) {
+      var v = b[i];
+      c += (v === EMPTY ? 0 : (v === me ? 1 : 2)) * POW3[i];
+    }
+    return c;
+  }
+  function boardFromCode(c) {
+    var b = new Array(9);
+    for (var i = 0; i < 9; i++) { var d = c % 3; c = (c - d) / 3; b[i] = d === 0 ? EMPTY : (d === 1 ? P1 : P2); }
+    return b;
+  }
+
   /* ------------------------------ brain ------------------------------ */
   function Brain(opts) {
     opts = opts || {};
@@ -126,8 +216,12 @@
   }
 
   Brain.prototype.reset = function () {
-    this.table = new Map();
-    this.visits = new Map();
+    buildTables();
+    this.tbl = new Float64Array(NCODES);
+    this.visits = new Float64Array(NCODES);
+    this.seen = new Int32Array(NCODES);
+    this.seenFlag = new Uint8Array(NCODES);
+    this.seenN = 0;
     var H = this.hidden, i;
     this.w1 = new Float64Array(9 * H); this.b1 = new Float64Array(H);
     this.w2 = new Float64Array(H); this.b2 = 0;
@@ -155,8 +249,7 @@
   /* what the exact table thinks (used directly in table mode, and as the
    * teaching signal for the network) */
   Brain.prototype.teacherValue = function (b, me) {
-    var v = this.table.get(canonicalKey(b, me).key);
-    return v === undefined ? 0 : v;
+    return this.tbl[CANON[codeOf(b, me)]];
   };
 
   Brain.prototype.forward = function (b, me) {
@@ -194,22 +287,32 @@
   /* ---- what it thinks of every move from here ---- */
   Brain.prototype.explain = function (b, me) {
     var moves = legalMoves(b), vals = new Array(9).fill(0), nodes = 0;
-    var alpha = -2;
+    var base = codeOf(b, me);
     for (var i = 0; i < moves.length; i++) {
       var a = moves[i];
-      b[a] = me;
-      this.nodes = 0;
-      var s = -this._neg(b, other(me), this.depth - 1, -2, -alpha);
-      nodes += this.nodes;
-      b[a] = EMPTY;
+      var child = base + POW3[a];
+      var s;
+      if (WIN1[child]) s = 1;
+      else if (FULLC[child]) s = 0;
+      else s = -exactValue(FLIP[child]);
+      nodes++;
       vals[a] = s;
-      if (s > alpha) alpha = s;
     }
     this.nodesLastSearch = nodes;
     var best = -2, bestMoves = [];
     for (var j = 0; j < moves.length; j++) {
       if (vals[moves[j]] > best + 1e-9) { best = vals[moves[j]]; bestMoves = [moves[j]]; }
       else if (Math.abs(vals[moves[j]] - best) <= 1e-9) bestMoves.push(moves[j]);
+    }
+    if (bestMoves.length > 1) {
+      var bestPref = -Infinity, keep = [], k;
+      for (k = 0; k < bestMoves.length; k++) {
+        var mv = bestMoves[k];
+        var pr = this.tbl[CANON[FLIP[base + POW3[mv]]]];
+        if (pr > bestPref + 1e-9) { bestPref = pr; keep = [mv]; }
+        else if (Math.abs(pr - bestPref) <= 1e-9) keep.push(mv);
+      }
+      if (keep.length) bestMoves = keep;
     }
     return {
       moves: moves, values: vals, best: bestMoves, bestValue: best, nodes: nodes,
@@ -230,7 +333,7 @@
   Brain.prototype.beginEpisode = function () { this.traj = []; };
   Brain.prototype.record = function (b, me, action) {
     // both kinds keep the position (for the network) and its canonical key (for the table)
-    this.traj.push({ b: b.slice(), k: canonicalKey(b, me).key, me: me });
+    this.traj.push({ b: b.slice(), k: CANON[codeOf(b, me)], me: me });
   };
 
   Brain.prototype.finishEpisode = function (winnerPlayer, opts) {
@@ -241,13 +344,12 @@
         t = this.traj[i];
         g = winnerPlayer === 0 ? 0 : (winnerPlayer === t.me ? 1 : -1);
         g *= Math.pow(this.gamma, n - 1 - i);
-        var c = (this.visits.get(t.k) || 0) + 1;
-        this.visits.set(t.k, c);
+        var c = this.visits[t.k] + 1;
+        this.visits[t.k] = c;
         var alpha = this.alpha0 / (1 + Math.pow(c, this.alphaPow));
-        var had = this.table.has(t.k);
-        var old = this.table.get(t.k) || 0;
-        this.table.set(t.k, old + alpha * (g - old));
-        if (!had) { if (!this.keys) this.keys = []; this.keys.push(t.k); }
+        if (!this.seenFlag[t.k]) { this.seenFlag[t.k] = 1; this.seen[this.seenN++] = t.k; }
+        var old = this.tbl[t.k];
+        this.tbl[t.k] = old + alpha * (g - old);
         this.updates++;
       }
     }
@@ -266,24 +368,22 @@
    * This turns "what happened in my games" into "what is true about this
    * position", and it is why the table gets strong quickly. */
   Brain.prototype.sweep = function () {
-    var self = this, changed = 0, keys = [];
-    this.table.forEach(function (v, k) { keys.push(k); });
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i], board = boardFromKey(key), best = -2;
-      for (var a = 0; a < 9; a++) {
-        if (board[a] !== EMPTY) continue;
-        board[a] = P1;
-        var val, w = winner(board);
-        if (w) val = 1;
-        else if (isFull(board)) val = 0;
-        else val = -self.value(board, P2);
-        board[a] = EMPTY;
+    var tbl = this.tbl, seen = this.seen, n = this.seenN, rate = this.sweepRate;
+    var changed = 0;
+    for (var s = 0; s < n; s++) {
+      var c = seen[s], m = EMPTYM[c], best = -2;
+      while (m) {
+        var bit = m & -m; m ^= bit;
+        var child = c + POW3[BITIDX[bit]];
+        var val;
+        if (WIN1[child]) val = 1;
+        else if (FULLC[child]) val = 0;
+        else val = -tbl[CANON[FLIP[child]]];
         if (val > best) best = val;
       }
-      var old = this.table.get(key);
-      if (Math.abs(best - old) > 1e-9) {
-        this.table.set(key, old + (best - old) * this.sweepRate);
-        changed += Math.abs(best - old);
+      if (best > -2) {
+        var old = tbl[c], diff = best - old;
+        if (diff > 1e-9 || diff < -1e-9) { tbl[c] = old + diff * rate; changed += diff < 0 ? -diff : diff; }
       }
     }
     return changed;
@@ -302,11 +402,10 @@
       t = this.traj[i];
       samples.push({ b: t.b, me: t.me });
     }
-    if (!this.keys) this.keys = [];
-    var K = this.keys.length;
+    var K = this.seenN;
     for (i = 0; i < this.batch && K > 0; i++) {
-      var k = this.keys[(Math.random() * K) | 0];
-      samples.push({ b: boardFromKey(k), me: P1 });
+      var kk = this.seen[(Math.random() * K) | 0];
+      samples.push({ b: boardFromCode(kk), me: P1 });
     }
     for (var pass = 0; pass < this.passes; pass++) {
       for (i = 0; i < samples.length; i++) {
@@ -384,7 +483,7 @@
       depth: this.depth, updates: this.updates, episodes: this.episodes,
       selfPlayGames: this.selfPlayGames, eps: this.eps
     };
-    o.states = this.table.size; o.positions = this.table.size;
+    o.states = this.seenN; o.positions = this.seenN;
     o.params = 9 * this.hidden + this.hidden + this.hidden + 1;
     o.hidden = this.hidden; o.loss = this.lossEMA;
     return o;
@@ -393,7 +492,12 @@
   Brain.prototype.toJSON = function () {
     function arr(f) { var a = new Array(f.length); for (var i = 0; i < f.length; i++) a[i] = Math.round(f[i] * 10000) / 10000; return a; }
     var t = {};
-    this.table.forEach(function (v, k) { t[k] = Math.round(v * 1000) / 1000; });
+    var codes = [], vals = [];
+    for (var q = 0; q < this.seenN; q++) {
+      var cc = this.seen[q];
+      codes.push(cc); vals.push(Math.round(this.tbl[cc] * 1000) / 1000);
+    }
+    t = { tc: codes, tv: vals };
     return { v: 4, hidden: this.hidden, eps: this.eps, updates: this.updates, episodes: this.episodes,
       selfPlayGames: this.selfPlayGames, lossEMA: this.lossEMA, t: t,
       w1: arr(this.w1), b1: arr(this.b1), w2: arr(this.w2), b2: this.b2 };
@@ -406,10 +510,28 @@
     this.episodes = o.episodes || 0;
     this.selfPlayGames = o.selfPlayGames || 0;
     this.lossEMA = o.lossEMA || 0;
-    this.table = new Map();
-    this.keys = [];
+    this.tbl = new Float64Array(NCODES);
+    this.visits = new Float64Array(NCODES);
+    this.seen = new Int32Array(NCODES);
+    this.seenFlag = new Uint8Array(NCODES);
+    this.seenN = 0;
     var t = o.t || {};
-    for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k)) { this.table.set(k, t[k]); this.keys.push(k); }
+    if (t && t.tc) {
+      for (var q = 0; q < t.tc.length; q++) {
+        var cc = t.tc[q];
+        this.tbl[cc] = t.tv[q];
+        if (!this.seenFlag[cc]) { this.seenFlag[cc] = 1; this.seen[this.seenN++] = cc; }
+      }
+    } else if (t) {
+      for (var k in t) {
+        if (!Object.prototype.hasOwnProperty.call(t, k)) continue;
+        var code = 0;
+        for (var i2 = 0; i2 < 9; i2++) code += (k.charCodeAt(i2) - 48) * POW3[i2];
+        var ck = CANON[code];
+        this.tbl[ck] = t[k];
+        if (!this.seenFlag[ck]) { this.seenFlag[ck] = 1; this.seen[this.seenN++] = ck; }
+      }
+    }
     if (o.hidden === this.hidden && o.w1) {
       this.w1 = Float64Array.from(o.w1); this.b1 = Float64Array.from(o.b1);
       this.w2 = Float64Array.from(o.w2); this.b2 = o.b2 || 0;
@@ -488,6 +610,7 @@
     EMPTY: EMPTY, P1: P1, P2: P2, LINES: LINES,
     winner: winner, isFull: isFull, legalMoves: legalMoves, other: other,
     encode: encode, canonical: canonicalKey, softmax: softmax, symBoard: symBoard,
+    codeOf: codeOf, boardFromCode: boardFromCode,
     Brain: Brain,
     create: function (kind, opts) { return new Brain(opts || {}); },
     playVsBot: playVsBot,
