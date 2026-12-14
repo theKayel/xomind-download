@@ -4,7 +4,7 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v3';
-  var VERSION = '2.2';
+  var VERSION = '2.3';
   var SPEEDS = [0.5, 1, 3, 10, 60, 400];
 
   var S = { board: new Array(9).fill(0), turn: HUMAN, over: false, line: null, winner: 0, busy: false };
@@ -49,6 +49,24 @@
 
   /* ---------------- board rendering ---------------- */
   var cells = [].slice.call(document.querySelectorAll('#board .cell'));
+  var ICON_C = { win: '#35e0b0', loss: '#ffb347', draw: '#98a3c2' };
+  function winIcon() {
+    return '<svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true">' +
+      '<circle cx="24" cy="24" r="21" fill="none" stroke="' + ICON_C.win + '" stroke-width="2" stroke-opacity=".45"/>' +
+      '<path d="M14 25.5 L21 32.5 L34 17.5" fill="none" stroke="' + ICON_C.win + '" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  function lossIcon() {
+    return '<svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true">' +
+      '<circle cx="24" cy="24" r="21" fill="none" stroke="' + ICON_C.loss + '" stroke-width="2" stroke-opacity=".45"/>' +
+      '<circle cx="24" cy="24" r="9.5" fill="none" stroke="' + ICON_C.loss + '" stroke-width="4.4"/></svg>';
+  }
+  function drawIcon() {
+    return '<svg viewBox="0 0 64 48" width="62" height="46" aria-hidden="true">' +
+      '<path d="M10 14 L22 34 M22 14 L10 34" fill="none" stroke="' + ICON_C.win + '" stroke-width="4" stroke-linecap="round"/>' +
+      '<circle cx="44" cy="24" r="10" fill="none" stroke="' + ICON_C.loss + '" stroke-width="4"/>' +
+      '<path d="M6 24 H58" stroke="' + ICON_C.draw + '" stroke-width="1.6" stroke-dasharray="3 4" stroke-opacity=".5"/></svg>';
+  }
+
   function xSVG() { return '<svg viewBox="0 0 100 100"><path d="M22 22 L78 78"/><path d="M78 22 L22 78"/></svg>'; }
   function oSVG() { return '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="27"/></svg>'; }
 
@@ -197,7 +215,7 @@
 
   function showResult() {
     var won = S.winner === HUMAN, lost = S.winner === BRAIN;
-    $('resEmoji').textContent = won ? '🎉' : lost ? '🤖' : '🤝';
+    $('resEmoji').innerHTML = won ? winIcon() : lost ? lossIcon() : drawIcon();
     $('resTitle').textContent = won ? 'كسبت!' : lost ? 'الذكاء كسب' : 'تعادل';
     $('resSub').textContent = won ? 'خد بالك: بقى بيعرف مواقف أكتر دلوقتي.'
       : lost ? 'اتعلم من الغلطة دي، المرة الجاية هيكون أصعب.' : 'مباراة نضيفة من الطرفين.';
@@ -223,7 +241,7 @@
       el.textContent = r === 'w' ? 'أ' : r === 'l' ? 'ذ' : '=';
       strip.appendChild(el);
     });
-    $('stripHint').textContent = stats.games === 0 ? 'لسه مفيش مباريات.'
+    $('stripHint').textContent = stats.games === 0 ? 'لسه مفيش مباراة بينك وبينه. المباريات اللي بيلعبها لوحده متحسوبة تحت في «تقييمه للمواقف».'
       : 'آخر ' + hist.length + ' مباراة (أ = أنت كسبت، ذ = الذكاء كسب، = = تعادل).';
 
     $('stPositions').textContent = fmt(n.positions);
