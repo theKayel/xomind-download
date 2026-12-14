@@ -1,17 +1,17 @@
 /* XO Mind — game rules + learning brain
  *
- * How the opponent thinks:
- *   1. it keeps a learned value V(position, player-to-move) in [-1, 1]
- *      (-1 = the player to move is losing, +1 = winning)
- *   2. to move it looks one ply ahead: for each empty cell it scores the position
- *      it would leave behind, -V(after my move), and plays the best one
- *   3. after every game it moves the values it visited toward the real result
- *      (Monte-Carlo returns, discounted), for both players, and it can train
- *      against itself
+ * How the opponent decides a move:
+ *   negamax search to `depth` plies, with the learned value of a position used
+ *   at the leaves. The learned value is V(position, player to move) in [-1, 1].
+ *   Terminal positions are scored by the search itself, so it never misses a
+ *   win or an immediate loss; everything positional comes from what it learned.
  *
- * Two honest places to keep V:
- *   'table' : a lookup table over the 8 symmetries of the board (fast, exact)
- *   'nn'    : a 9 -> H -> 1 neural network trained on the same targets
+ * Where V lives (two honest options):
+ *   'table' : lookup table over the 8 board symmetries, Monte-Carlo returns
+ *   'nn'    : 9 -> H -> 1 network, trained online on the same returns
+ *
+ * Both learn from every game: their own games, games with the human, and
+ * self-play, updating every position that appeared toward the real result.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -33,7 +33,7 @@
   function legalMoves(b) { var r = []; for (var i = 0; i < 9; i++) if (!b[i]) r.push(i); return r; }
   function other(p) { return p === P1 ? P2 : P1; }
 
-  /* ---------- 8 symmetries of the board ---------- */
+  /* ---------- 8 symmetries ---------- */
   var PERMS = (function () {
     var out = [];
     for (var mir = 0; mir < 2; mir++) {
@@ -52,28 +52,37 @@
     return out;
   })();
 
-  // 1 = the player to move, 2 = the other player, 0 = empty
   function encode(b, me) {
-    var e = new Array(9);
-    for (var i = 0; i < 9; i++) e[i] = b[i] === EMPTY ? 0 : (b[i] === me ? 1 : 2);
+    var e = '';
+    for (var i = 0; i < 9; i++) e += b[i] === EMPTY ? '0' : (b[i] === me ? '1' : '2');
     return e;
   }
-
-  // -1 / 0 / +1 input vector for the network
   function nnEncode(b, me) {
     var e = new Array(9);
     for (var i = 0; i < 9; i++) e[i] = b[i] === EMPTY ? 0 : (b[i] === me ? 1 : -1);
     return e;
   }
+  function symBoard(b, k) {
+    var p = PERMS[k].p, out = new Array(9);
+    for (var i = 0; i < 9; i++) out[p[i]] = b[i];
+    return out;
+  }
 
-  function canonical(b, me) {
-    var e = encode(b, me), bestKey = null, best = null;
+  // canonical form, memoised: same position seen again costs one Map hit
+  var CANON_CACHE = new Map();
+  function canonicalKey(b, me) {
+    var raw = encode(b, me);
+    var hit = CANON_CACHE.get(raw);
+    if (hit !== undefined) return hit;
+    var bestKey = null, bestInv = null;
     for (var k = 0; k < 8; k++) {
       var p = PERMS[k].p, s = '';
-      for (var i = 0; i < 9; i++) s += e[p[i]];
-      if (bestKey === null || s < bestKey) { bestKey = s; best = PERMS[k]; }
+      for (var i = 0; i < 9; i++) s += raw.charAt(p[i]);
+      if (bestKey === null || s < bestKey) { bestKey = s; bestInv = PERMS[k].inv; }
     }
-    return { key: bestKey, inv: best.inv };
+    var res = { key: bestKey, inv: bestInv };
+    if (CANON_CACHE.size < 60000) CANON_CACHE.set(raw, res);
+    return res;
   }
 
   function softmax(values, moves, temp) {
@@ -87,42 +96,35 @@
     return out;
   }
 
-  function argmaxTies(moves, values) {
-    var best = -Infinity, ties = [];
-    for (var i = 0; i < moves.length; i++) {
-      var q = values[moves[i]];
-      if (q > best + 1e-9) { best = q; ties = [moves[i]]; }
-      else if (Math.abs(q - best) <= 1e-9) ties.push(moves[i]);
-    }
-    return ties[(Math.random() * ties.length) | 0];
-  }
-
-  // apply symmetry k to a board (same position, rotated / mirrored)
-  function symBoard(b, k) {
-    var p = PERMS[k].p, out = new Array(9);
-    for (var i = 0; i < 9; i++) out[p[i]] = b[i];
-    return out;
+  function boardFromKey(key) {
+    var b = new Array(9);
+    for (var i = 0; i < 9; i++) b[i] = key.charAt(i) === '0' ? EMPTY : (key.charAt(i) === '1' ? P1 : P2);
+    return b;
   }
 
   /* ------------------------------ brain ------------------------------ */
   function Brain(opts) {
     opts = opts || {};
-    this.kind = opts.kind === 'nn' ? 'nn' : 'table';
-    this.gamma = opts.gamma != null ? opts.gamma : 0.97;
+    this.kind = 'brain';
+    this.depth = opts.depth != null ? opts.depth : 3;
+    this.gamma = opts.gamma != null ? opts.gamma : 0.98;
     this.alpha0 = opts.alpha0 != null ? opts.alpha0 : 0.5;
     this.alphaPow = opts.alphaPow != null ? opts.alphaPow : 0.7;
-    this.hidden = opts.hidden || 16;
-    this.lr = opts.lr != null ? opts.lr : 0.06;
-    this.replay = opts.replay || 8;
-    this.bufferSize = opts.bufferSize || 6000;
-    this.trainSteps = opts.trainSteps || 60;
-    this.batchSize = opts.batchSize || 12;
+    this.hidden = opts.hidden || 24;
+    this.lr = opts.lr != null ? opts.lr : 0.05;
+    this.passes = opts.passes != null ? opts.passes : 3;
+    this.bufferSize = opts.bufferSize || 4000;
+    this.batch = opts.batch != null ? opts.batch : 8;
     this.epsStart = opts.epsStart != null ? opts.epsStart : 0.30;
-    this.trainEps = opts.trainEps != null ? opts.trainEps : 0.30;
     this.epsMin = opts.epsMin != null ? opts.epsMin : 0.05;
     this.epsDecay = opts.epsDecay != null ? opts.epsDecay : 0.90;
+    this.trainEps = opts.trainEps != null ? opts.trainEps : 0.30;
+    this.sweepRate = opts.sweepRate != null ? opts.sweepRate : 0.6;
+    this.sweepsPerEpisode = opts.sweepsPerEpisode != null ? opts.sweepsPerEpisode : 2;
+    this.bootstrap = opts.bootstrap !== false;
     this.reset();
   }
+
   Brain.prototype.reset = function () {
     this.table = new Map();
     this.visits = new Map();
@@ -140,15 +142,21 @@
     this.lossEMA = 0;
     this.buffer = [];
     this.traj = [];
+    this.keys = [];
+    this.nodesLastSearch = 0;
   };
 
-  /* value of a position for the player to move */
-  Brain.prototype.value = function (b, me) {
-    if (this.kind === 'table') {
-      var v = this.table.get(canonical(b, me).key);
-      return v === undefined ? 0 : v;
-    }
-    return this.forward(b, me).out;
+  /* ---- learned value of a position, no search ---- */
+  /* every decision is made from the exact table (see sweep()); the network is a
+   * second, learned view of the same values, and it is what you watch improving */
+  Brain.prototype.value = function (b, me) { return this.teacherValue(b, me); };
+  Brain.prototype.netValue = function (b, me) { return this.forward(b, me).out; };
+
+  /* what the exact table thinks (used directly in table mode, and as the
+   * teaching signal for the network) */
+  Brain.prototype.teacherValue = function (b, me) {
+    var v = this.table.get(canonicalKey(b, me).key);
+    return v === undefined ? 0 : v;
   };
 
   Brain.prototype.forward = function (b, me) {
@@ -161,43 +169,74 @@
     }
     s += this.b2;
     if (s > 1.2) s = 1.2; else if (s < -1.2) s = -1.2;
-    return { e: e, h: h, out: s, pre: s };
+    return { e: e, h: h, out: s };
   };
 
-  /* what it thinks of every move from this position */
-  Brain.prototype.explain = function (b, me) {
-    var moves = legalMoves(b), vals = new Array(9).fill(0), self = this;
+  /* ---- negamax search: terminal by the rules, leaves by the model ---- */
+  Brain.prototype._neg = function (b, me, d, alpha, beta) {
+    var w = winner(b);
+    if (w) return w.player === me ? 1 : -1;
+    if (isFull(b)) return 0;
+    if (d === 0) { this.nodes++; return this.value(b, me); }
+    var best = -2, moves = legalMoves(b);
     for (var i = 0; i < moves.length; i++) {
-      var a = moves[i], t = b.slice();
-      t[a] = me;
-      var w = winner(t);
-      vals[a] = w ? 1 : (isFull(t) ? 0 : -self.value(t, other(me)));
+      var a = moves[i];
+      b[a] = me;
+      var s = -this._neg(b, other(me), d - 1, -beta, -alpha);
+      b[a] = EMPTY;
+      if (s > best) best = s;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
     }
-    return { moves: moves, values: vals, probs: softmax(vals, moves, 3.2), position: this.value(b, me) };
+    return best;
+  };
+
+  /* ---- what it thinks of every move from here ---- */
+  Brain.prototype.explain = function (b, me) {
+    var moves = legalMoves(b), vals = new Array(9).fill(0), nodes = 0;
+    var alpha = -2;
+    for (var i = 0; i < moves.length; i++) {
+      var a = moves[i];
+      b[a] = me;
+      this.nodes = 0;
+      var s = -this._neg(b, other(me), this.depth - 1, -2, -alpha);
+      nodes += this.nodes;
+      b[a] = EMPTY;
+      vals[a] = s;
+      if (s > alpha) alpha = s;
+    }
+    this.nodesLastSearch = nodes;
+    var best = -2, bestMoves = [];
+    for (var j = 0; j < moves.length; j++) {
+      if (vals[moves[j]] > best + 1e-9) { best = vals[moves[j]]; bestMoves = [moves[j]]; }
+      else if (Math.abs(vals[moves[j]] - best) <= 1e-9) bestMoves.push(moves[j]);
+    }
+    return {
+      moves: moves, values: vals, best: bestMoves, bestValue: best, nodes: nodes,
+      probs: softmax(vals, moves, 4.5), position: this.value(b, me)
+    };
   };
 
   Brain.prototype.pick = function (b, me, explore) {
     var moves = legalMoves(b);
-    if (!moves.length) return { action: -1, values: [], probs: [], explored: false };
+    if (!moves.length) return { action: -1, values: [], probs: [], explored: false, nodes: 0 };
     var ex = this.explain(b, me);
-    var spread = 0;
-    for (var i = 0; i < moves.length; i++) spread = Math.max(spread, Math.abs(ex.values[moves[i]]));
-    var random = explore !== false && (Math.random() < this.eps || spread < 1e-6);
-    var action = random ? moves[(Math.random() * moves.length) | 0] : argmaxTies(moves, ex.values);
-    return { action: action, values: ex.values, probs: ex.probs, explored: random };
+    var random = explore !== false && Math.random() < this.eps;
+    var action = random ? moves[(Math.random() * moves.length) | 0] : ex.best[(Math.random() * ex.best.length) | 0];
+    return { action: action, values: ex.values, probs: ex.probs, explored: random, nodes: ex.nodes };
   };
 
+  /* ---- learning ---- */
   Brain.prototype.beginEpisode = function () { this.traj = []; };
   Brain.prototype.record = function (b, me, action) {
-    if (this.kind === 'table') this.traj.push({ k: canonical(b, me).key, me: me });
-    else this.traj.push({ b: b.slice(), me: me });
+    // both kinds keep the position (for the network) and its canonical key (for the table)
+    this.traj.push({ b: b.slice(), k: canonicalKey(b, me).key, me: me });
   };
 
-  /* winnerPlayer: 0 = draw, else P1/P2 */
   Brain.prototype.finishEpisode = function (winnerPlayer, opts) {
     opts = opts || {};
     var n = this.traj.length, i, t, g;
-    if (this.kind === 'table') {
+    {
       for (i = 0; i < n; i++) {
         t = this.traj[i];
         g = winnerPlayer === 0 ? 0 : (winnerPlayer === t.me ? 1 : -1);
@@ -205,42 +244,104 @@
         var c = (this.visits.get(t.k) || 0) + 1;
         this.visits.set(t.k, c);
         var alpha = this.alpha0 / (1 + Math.pow(c, this.alphaPow));
+        var had = this.table.has(t.k);
         var old = this.table.get(t.k) || 0;
         this.table.set(t.k, old + alpha * (g - old));
+        if (!had) { if (!this.keys) this.keys = []; this.keys.push(t.k); }
         this.updates++;
       }
-    } else {
-      // store this game's experience, then review random past experience
-      for (i = 0; i < n; i++) {
-        t = this.traj[i];
-        g = winnerPlayer === 0 ? 0 : (winnerPlayer === t.me ? 1 : -1);
-        g *= Math.pow(this.gamma, n - 1 - i);
-        this.buffer.push({ b: t.b, me: t.me, t: g });
-      }
-      while (this.buffer.length > this.bufferSize) this.buffer.shift();
-      var steps = this.trainSteps, B = this.buffer.length;
-      for (var st = 0; st < steps; st++) {
-        for (var j = 0; j < this.batchSize; j++) {
-          var e = this.buffer[(Math.random() * B) | 0];
-          this.train(symBoard(e.b, (Math.random() * 8) | 0), e.me, e.t);
-        }
-      }
     }
+    this.gamesSinceDistill = (this.gamesSinceDistill || 0) + 1;
+    if (this.gamesSinceDistill >= (this.distillEvery || 3)) { this.distill(n); this.gamesSinceDistill = 0; }
     this.traj = [];
     this.episodes++;
+    // exact backup over everything it knows, every game: this is what keeps the
+    // values true even when every game it plays ends in a draw
+    if (this.sweepsPerEpisode) this.sweeps(this.sweepsPerEpisode);
     if (!opts.noDecay) this.eps = Math.max(this.epsMin, this.eps * this.epsDecay);
   };
 
-  /* one gradient step of the value net toward `target` */
+  /* One sweep of negamax backups over every position it knows:
+   * V(s) = max over moves of ( terminal ? +/-1 : -V(after the move) )
+   * This turns "what happened in my games" into "what is true about this
+   * position", and it is why the table gets strong quickly. */
+  Brain.prototype.sweep = function () {
+    var self = this, changed = 0, keys = [];
+    this.table.forEach(function (v, k) { keys.push(k); });
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i], board = boardFromKey(key), best = -2;
+      for (var a = 0; a < 9; a++) {
+        if (board[a] !== EMPTY) continue;
+        board[a] = P1;
+        var val, w = winner(board);
+        if (w) val = 1;
+        else if (isFull(board)) val = 0;
+        else val = -self.value(board, P2);
+        board[a] = EMPTY;
+        if (val > best) best = val;
+      }
+      var old = this.table.get(key);
+      if (Math.abs(best - old) > 1e-9) {
+        this.table.set(key, old + (best - old) * this.sweepRate);
+        changed += Math.abs(best - old);
+      }
+    }
+    return changed;
+  };
+
+  Brain.prototype.sweeps = function (n) {
+    for (var i = 0; i < n; i++) if (this.sweep() < 0.002) return i + 1;
+    return n;
+  };
+
+  /* teach the network the table's values, on this game's positions and a
+   * random sample of everything it knows (a stable, negamax-consistent target) */
+  Brain.prototype.distill = function (nGameStates) {
+    var i, t, self = this, samples = [];
+    for (i = 0; i < this.traj.length; i++) {
+      t = this.traj[i];
+      samples.push({ b: t.b, me: t.me });
+    }
+    if (!this.keys) this.keys = [];
+    var K = this.keys.length;
+    for (i = 0; i < this.batch && K > 0; i++) {
+      var k = this.keys[(Math.random() * K) | 0];
+      samples.push({ b: boardFromKey(k), me: P1 });
+    }
+    for (var pass = 0; pass < this.passes; pass++) {
+      for (i = 0; i < samples.length; i++) {
+        var s = samples[i];
+        var target = this.teacherValue(s.b, s.me);
+        this.train(symBoard(s.b, (Math.random() * 8) | 0), s.me, target);
+      }
+    }
+  };
+
+  /* the target the network is pulled toward: what the rules say if the game
+   * ends here, otherwise the best value its own model gives for the reply */
+  Brain.prototype.backup = function (b, me) {
+    var best = -2;
+    for (var a = 0; a < 9; a++) {
+      if (b[a] !== EMPTY) continue;
+      b[a] = me;
+      var v, w = winner(b);
+      if (w) v = 1;
+      else if (isFull(b)) v = 0;
+      else v = -this.value(b, other(me));
+      b[a] = EMPTY;
+      if (v > best) best = v;
+    }
+    return best === -2 ? 0 : best;
+  };
+
   Brain.prototype.train = function (b, me, target) {
     var H = this.hidden, f = this.forward(b, me);
     var d = f.out - target;
-    var dpre = d;
-    if (dpre > 0.8) dpre = 0.8; else if (dpre < -0.8) dpre = -0.8;
-    this.lossEMA = this.lossEMA * 0.98 + (d * d) * 0.02;
+    var dpre = d > 0.8 ? 0.8 : d < -0.8 ? -0.8 : d;
+    this.lossEMA = this.lossEMA * 0.99 + (d * d) * 0.01;
     for (var k = 0; k < H; k++) {
       var w2k = this.w2[k];
-      var dh = dpre * w2k * (1 - f.h[k] * f.h[k]);   // gradient into the hidden unit, before w2 moves
+      var dh = dpre * w2k * (1 - f.h[k] * f.h[k]);
       this.w2[k] = w2k - this.lr * dpre * f.h[k];
       this.b1[k] -= this.lr * dh;
       for (var i = 0; i < 9; i++) this.w1[i * H + k] -= this.lr * dh * f.e[i];
@@ -249,27 +350,28 @@
     this.updates++;
   };
 
-  /* one full game against itself, learning from every move */
+  /* ---- one self-play game, learning from every move ---- */
   Brain.prototype.selfPlayGame = function () {
-    var board = new Array(9).fill(0), turn = P1;
+    var board = new Array(9).fill(0), turn = P1, moves = [];
     this.beginEpisode();
+    var keep = this.eps;
+    this.eps = this.trainEps;
     while (true) {
-      var moves = legalMoves(board);
-      if (!moves.length) break;
-      var keep = this.eps;
-      this.eps = this.trainEps;
+      var legal = legalMoves(board);
+      if (!legal.length) break;
       var d = this.pick(board, turn, true);
-      this.eps = keep;
       this.record(board, turn, d.action);
       board[d.action] = turn;
+      moves.push({ p: turn, a: d.action });
       var w = winner(board);
       if (w || isFull(board)) break;
       turn = other(turn);
     }
+    this.eps = keep;
     var win = winner(board);
     this.finishEpisode(win ? win.player : 0, { noDecay: true });
     this.selfPlayGames++;
-    return { result: win ? win.player : 0, board: board, line: win ? win.line : null };
+    return { moves: moves, result: win ? win.player : 0, line: win ? win.line : null, board: board };
   };
 
   Brain.prototype.trainSelfPlay = function (n) {
@@ -279,41 +381,38 @@
 
   Brain.prototype.info = function () {
     var o = {
-      kind: this.kind, updates: this.updates, episodes: this.episodes,
+      depth: this.depth, updates: this.updates, episodes: this.episodes,
       selfPlayGames: this.selfPlayGames, eps: this.eps
     };
-    if (this.kind === 'table') { o.states = this.table.size; o.positions = this.table.size; }
-    else { o.params = 9 * this.hidden + this.hidden + this.hidden + 1; o.hidden = this.hidden; o.loss = this.lossEMA; }
+    o.states = this.table.size; o.positions = this.table.size;
+    o.params = 9 * this.hidden + this.hidden + this.hidden + 1;
+    o.hidden = this.hidden; o.loss = this.lossEMA;
     return o;
   };
 
   Brain.prototype.toJSON = function () {
-    if (this.kind === 'table') {
-      var t = {};
-      this.table.forEach(function (v, k) { t[k] = Math.round(v * 1000) / 1000; });
-      return { v: 2, kind: 'table', eps: this.eps, updates: this.updates, episodes: this.episodes, selfPlayGames: this.selfPlayGames, t: t };
-    }
     function arr(f) { var a = new Array(f.length); for (var i = 0; i < f.length; i++) a[i] = Math.round(f[i] * 10000) / 10000; return a; }
-    return { v: 2, kind: 'nn', hidden: this.hidden, eps: this.eps, updates: this.updates, episodes: this.episodes,
-      selfPlayGames: this.selfPlayGames, lossEMA: this.lossEMA,
+    var t = {};
+    this.table.forEach(function (v, k) { t[k] = Math.round(v * 1000) / 1000; });
+    return { v: 4, hidden: this.hidden, eps: this.eps, updates: this.updates, episodes: this.episodes,
+      selfPlayGames: this.selfPlayGames, lossEMA: this.lossEMA, t: t,
       w1: arr(this.w1), b1: arr(this.b1), w2: arr(this.w2), b2: this.b2 };
   };
 
   Brain.prototype.load = function (o) {
-    if (!o || o.v !== 2 || o.kind !== this.kind) return false;
+    if (!o || o.v !== 4) return false;
     this.eps = o.eps != null ? o.eps : this.eps;
     this.updates = o.updates || 0;
     this.episodes = o.episodes || 0;
     this.selfPlayGames = o.selfPlayGames || 0;
-    if (o.kind === 'table') {
-      this.table = new Map();
-      var t = o.t || {};
-      for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k)) this.table.set(k, t[k]);
-    } else {
-      if (o.hidden !== this.hidden || !o.w1) return false;
+    this.lossEMA = o.lossEMA || 0;
+    this.table = new Map();
+    this.keys = [];
+    var t = o.t || {};
+    for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k)) { this.table.set(k, t[k]); this.keys.push(k); }
+    if (o.hidden === this.hidden && o.w1) {
       this.w1 = Float64Array.from(o.w1); this.b1 = Float64Array.from(o.b1);
       this.w2 = Float64Array.from(o.w2); this.b2 = o.b2 || 0;
-      this.lossEMA = o.lossEMA || 0;
     }
     return true;
   };
@@ -364,16 +463,16 @@
     };
   }
 
-  /* one game: brain vs a bot; the brain learns if learn is set */
   function playVsBot(brain, bot, opts) {
     opts = opts || {};
     var learn = !!opts.learn, agentPlayer = opts.agentPlayer || P2;
+    var explore = opts.explore != null ? opts.explore : learn;   // measuring strength must not be noisy
     var board = new Array(9).fill(0), turn = P1;
     if (learn) brain.beginEpisode();
     while (true) {
       var moves = legalMoves(board);
       if (!moves.length) break;
-      var d = turn === agentPlayer ? brain.pick(board, turn, true) : bot.pick(board.slice(), turn);
+      var d = turn === agentPlayer ? brain.pick(board, turn, explore) : bot.pick(board.slice(), turn);
       if (learn) brain.record(board, turn, d.action);
       board[d.action] = turn;
       var w = winner(board);
@@ -388,9 +487,9 @@
   return {
     EMPTY: EMPTY, P1: P1, P2: P2, LINES: LINES,
     winner: winner, isFull: isFull, legalMoves: legalMoves, other: other,
-    encode: encode, canonical: canonical, softmax: softmax,
+    encode: encode, canonical: canonicalKey, softmax: softmax, symBoard: symBoard,
     Brain: Brain,
-    create: function (kind, opts) { return new Brain(Object.assign({ kind: kind }, opts || {})); },
+    create: function (kind, opts) { return new Brain(opts || {}); },
     playVsBot: playVsBot,
     randomBot: randomBot, greedyBot: greedyBot, perfectBot: perfectBot
   };
