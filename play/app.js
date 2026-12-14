@@ -4,7 +4,7 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v1';
-  var VERSION = '1.2';
+  var VERSION = '1.3';
 
   var S = {
     board: new Array(9).fill(0),
@@ -139,7 +139,7 @@
     if (settings.startMode === 'brain') first = BRAIN;
     else if (settings.startMode === 'alt') first = (stats.games % 2 === 1) ? BRAIN : HUMAN;
     S.turn = first;
-    $('nextBar').hidden = true;
+    $('resultCard').hidden = true;
     brain.beginEpisode();
     renderBoard();
     renderPanels();
@@ -213,7 +213,7 @@
     lastInsight = bits.join(' ');
 
     setStatus(S.winner === HUMAN ? 'كسبت' : S.winner === BRAIN ? 'الذكاء كسب' : 'تعادل', false);
-    $('nextBar').hidden = false;   // always reachable, whatever happens to the overlay
+    showResult();
     renderBoard();
     renderPanels();
     save();
@@ -224,7 +224,6 @@
       lastInsight += ' وبعدها بيدرّب نفسه ' + fmt(train) + ' مباراة.';
       renderPanels();
     }
-    setTimeout(function () { showResult(); }, 780);
     if (train > 0) setTimeout(function () { trainChunk(train); }, 1500);
   }
 
@@ -241,7 +240,9 @@
       '<div><b>' + fmt(n.positions || n.params) + '</b>' + (settings.kind === 'nn' ? 'وزن' : 'موقف') + '</div>' +
       '<div><b>' + fmt(n.selfPlayGames) + '</b>مباراة لوحده</div>' +
       '<div><b>' + fmt(stats.games) + '</b>مباراة معاك</div>';
-    $('resultOverlay').hidden = false;
+    var card = $('resultCard');
+    card.hidden = false;
+    try { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { card.scrollIntoView(); }
   }
 
   /* ---------------- self-play training ---------------- */
@@ -449,23 +450,14 @@
     $('helpClose').addEventListener('click', function () { $('helpSheet').hidden = true; });
 
     function nextGame() {
-      $('resultOverlay').hidden = true;
-      $('nextBar').hidden = true;
+      $('resultCard').hidden = true;
       startGame(true);
       setStatus(S.turn === HUMAN ? 'دورك — العب X' : 'بيفكر', S.turn === BRAIN);
     }
-    $('btnAgain').addEventListener('click', nextGame);
     $('btnNext').addEventListener('click', nextGame);
     $('btnNextStats').addEventListener('click', function () { showScreen('stats'); });
-    $('resultOverlay').addEventListener('click', function (e) {
-      if (e.target === this) this.hidden = true;   // tapping the backdrop never traps the player
-    });
     $('helpSheet').addEventListener('click', function (e) {
       if (e.target === this) this.hidden = true;
-    });
-    $('btnSeeLearn').addEventListener('click', function () {
-      $('resultOverlay').hidden = true;
-      showScreen('stats');
     });
 
     [].forEach.call(document.querySelectorAll('.tab'), function (t) {
