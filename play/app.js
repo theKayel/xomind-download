@@ -4,7 +4,7 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v1';
-  var VERSION = '1.0';
+  var VERSION = '1.1';
 
   var S = {
     board: new Array(9).fill(0),
