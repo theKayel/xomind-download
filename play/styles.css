@@ -123,8 +123,14 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 700; }
 .conf.best { color: #07130f; background: var(--mint); border-color: transparent; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
-.nextbar { display: grid; gap: 8px; margin: 14px 0 2px; }
+.resultcard {
+  background: linear-gradient(170deg, #1a2447, #121a34); border: 1px solid var(--line);
+  border-radius: 20px; padding: 16px 16px 14px; margin: 14px 0 2px; text-align: center;
+}
+.resultcard h2 { font-size: 19px; margin: 2px 0 4px; }
+.rc-emoji { font-size: 34px; line-height: 1.1; }
 .btn.small { padding: 11px; font-size: 13px; font-weight: 700; }
+.resultcard .btn { margin-top: 10px; }
 
 /* ---------- insight ---------- */
 .insight {
