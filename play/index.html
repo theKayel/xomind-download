@@ -145,7 +145,7 @@
 
     <div class="card">
       <h2>سرعة التدريب والمشاهدة</h2>
-      <input type="range" id="tSpeed" min="0" max="7" step="1" value="2">
+      <input type="range" id="tSpeed" min="0" max="8" step="1" value="3">
       <div class="speed-row"><span>أبطأ</span><b id="tSpeedLabel">3 مباراة/ث</b><span>أسرع</span></div>
     </div>
 
@@ -156,6 +156,10 @@
         <button data-v="2000" class="on">2000</button>
         <button data-v="10000">10000</button>
         <button data-v="50000">50000</button>
+      </div>
+      <div class="custom-row">
+        <input type="number" id="tCustom" min="1" max="2000000" step="1" inputmode="numeric" placeholder="أو اكتب أي عدد">
+        <button class="btn small ghost" id="tCustomGo">خلاص</button>
       </div>
     </div>
 
@@ -173,6 +177,12 @@
     <div class="card">
       <h2>دماغه</h2>
       <p class="hint">تقييمه بيتحفظ في <b>جدول دقيق</b> لكل موقف شافه، وهو اللي بيفضّل بيه بين الحركات المتساوية. القرار نفسه بيتأكد من قواعد اللعبة كلها، عشان مايخسرش أبدًا. وجنب الجدول <b>شبكة عصبية</b> بتتعلم تتوقع نفس التقييم — بتشوفها بتقرب منه في شاشة «اللي اتعلمه».</p>
+    </div>
+
+    <div class="card">
+      <h2>أنوية المعالج</h2>
+      <p class="hint" id="coresHint">جارٍ قراءة عدد أنوية الجهاز…</p>
+      <div class="seg small" id="corePick"></div>
     </div>
 
     <div class="card">
