@@ -4,11 +4,13 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v3';
-  var VERSION = '2.5';
-  var SPEEDS = [0.5, 1, 3, 10, 60, 400, 2000, 8000];
+  var VERSION = '2.6';
+  var SPEEDS = [0.125, 0.5, 1, 3, 10, 60, 400, 2000, 8000];
 
   var S = { board: new Array(9).fill(0), turn: HUMAN, over: false, line: null, winner: 0, busy: false };
-  var settings = { showThinking: true, startMode: 'human', trainPerGame: 40, trainAmount: 2000, speedIdx: 2 };
+  var settings = { showThinking: true, startMode: 'human', trainPerGame: 40, trainAmount: 2000, speedIdx: 3, cores: 1 };
+  var DEVICE_CORES = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? Math.max(1, navigator.hardwareConcurrency | 0) : 1;
+  var WORKERS_OK = (typeof Worker !== 'undefined') && (typeof location === 'undefined' || location.protocol !== 'file:');
   var stats = { games: 0, you: 0, brain: 0, draws: 0, history: [] };
   var savedBrain = null;
   var brain = null;
@@ -35,12 +37,13 @@
       localStorage.setItem(STORE_KEY, JSON.stringify({ v: 3, settings: settings, stats: stats, brain: brain ? brain.toJSON() : null }));
     } catch (e) { /* storage full or blocked: the app still plays */ }
   }
+  var BRAIN_OPTS = {
+    alpha0: 0.5, alphaPow: 0.7, gamma: 0.98, depth: 1,
+    hidden: 32, lr: 0.03, passes: 3, batch: 16, distillEvery: 3,
+    epsStart: 0.3, epsDecay: 0.9, trainEps: 0.3
+  };
   function newBrain() {
-    return AI.create('brain', {
-      alpha0: 0.5, alphaPow: 0.7, gamma: 0.98, depth: 1,
-      hidden: 32, lr: 0.03, passes: 3, batch: 16, distillEvery: 3,
-      epsStart: 0.3, epsDecay: 0.9, trainEps: 0.3
-    });
+    return AI.create('brain', BRAIN_OPTS);
   }
   function bootBrain() {
     brain = newBrain();
@@ -336,8 +339,9 @@
 
   function speedLabel(i) {
     var v = SPEEDS[i];
-    if (v < 1) return 'مباراة كل ثانيتين';
-    return v + (v === 1 ? ' مباراة/ث' : ' مباراة/ث');
+    if (v === 0.125) return 'مباراة كل ٨ ثواني';
+    if (v === 0.5) return 'مباراة كل ثانيتين';
+    return v + ' مباراة/ث';
   }
 
   function renderTrainBoard(b) {
@@ -378,7 +382,7 @@
 
     var budget = performance.now() + 14;
     var played = 0;
-    while (played < n && T.done < T.total && performance.now() < budget) {
+    while (T.mode === 'single' && played < n && T.done < T.total && performance.now() < budget) {
       var g = brain.selfPlayGame();
       T.done++; played++;
       if (g.result === HUMAN) T.tally.x++; else if (g.result === BRAIN) T.tally.o++; else T.tally.d++;
@@ -391,7 +395,7 @@
     }
 
     if (T.replay) {
-      var mps = Math.min(45, Math.max(1.2, gps * 7));
+      var mps = Math.min(45, Math.max(0.9, gps * 9));
       T.acc += mps * dt;
       var steps = Math.floor(T.acc);
       if (steps > 0) {
@@ -415,7 +419,56 @@
     T.timer = setTimeout(function () { trainFrame(performance.now()); }, 16);
   }
 
+  function startWorkers() {
+    var n = Math.max(1, Math.min(settings.cores, DEVICE_CORES));
+    var base = Math.floor(T.total / n), rem = T.total % n;
+    var snap = brain.exportSparse();
+    T.wDone = []; T.tables = []; T.pending = 0; T.workers = [];
+    for (var i = 0; i < n; i++) {
+      var games = base + (i < rem ? 1 : 0);
+      if (games <= 0) continue;
+      var idx = T.pending++;
+      T.wDone.push(0);
+      var w = new Worker('worker.js');
+      T.workers.push(w);
+      w.onmessage = (function (slot) {
+        return function (ev) {
+          var d = ev.data;
+          if (d.cmd === 'progress') {
+            T.wDone[slot] = d.done;
+            var sum = 0;
+            for (var k = 0; k < T.wDone.length; k++) sum += T.wDone[k];
+            T.done = Math.min(T.total, sum);
+            if (d.game) {
+              T.replay = { moves: d.game.moves, idx: 0, board: new Array(9).fill(0) };
+              if (d.game.result === HUMAN) T.tally.x++; else if (d.game.result === BRAIN) T.tally.o++; else T.tally.d++;
+            }
+          } else if (d.cmd === 'done') {
+            T.tables[slot] = d.table;
+            T.pending--;
+            if (T.pending <= 0) {
+              brain.mergeSparse(T.tables);
+              brain.selfPlayGames += T.done;
+              brain.episodes += T.done;
+              finishTraining();
+            }
+          }
+        };
+      })(idx);
+      w.postMessage({ cmd: 'train', games: games, opts: BRAIN_OPTS, table: snap });
+    }
+    if (!T.pending) finishTraining();
+  }
+
+  function stopWorkers() {
+    if (!T.workers) return;
+    for (var i = 0; i < T.workers.length; i++) { try { T.workers[i].terminate(); } catch (e) { } }
+    T.workers = [];
+    T.pending = 0;
+  }
+
   function startTraining() {
+    T.mode = (settings.cores > 1 && WORKERS_OK) ? 'parallel' : 'single';
     T.total = settings.trainAmount;
     T.done = 0; T.tally = { x: 0, o: 0, d: 0 }; T.rate = 0; T.carry = 0;
     T.samples = []; T.lastTs = 0; T.replay = null; T.acc = 0;
@@ -425,10 +478,12 @@
     renderTrainBoard(new Array(9).fill(0));
     updateTrainUI();
     if (T.timer) clearTimeout(T.timer);
+    if (T.mode === 'parallel') startWorkers();
     T.timer = setTimeout(function () { trainFrame(performance.now()); }, 16);
   }
 
   function finishTraining() {
+    stopWorkers();
     T.running = false; T.paused = false;
     $('tStart').hidden = false; $('tPause').hidden = true; $('tStop').hidden = true;
     $('tStart').textContent = 'درّب كمان';
@@ -468,10 +523,63 @@
     });
   }
 
+  function applyCustomAmount() {
+    var v = parseInt($('tCustom').value, 10);
+    if (!isFinite(v) || v < 1) { $('tCustom').value = ''; return; }
+    v = Math.min(2000000, v);
+    settings.trainAmount = v;
+    $('tCustom').value = v;
+    [].forEach.call($('tAmount').children, function (c) { c.classList.remove('on'); });
+    save();
+    updateTrainUI();
+  }
+
+  function renderCorePicker() {
+    var box = $('corePick');
+    if (!box) return;
+    var max = Math.max(1, DEVICE_CORES);
+    if (settings.cores > max) settings.cores = max;
+    box.innerHTML = '';
+    for (var i = 1; i <= max; i++) {
+      var b = document.createElement('button');
+      b.textContent = i === 1 ? '1 (أنوي واحد)' : String(i);
+      if (i === settings.cores) b.className = 'on';
+      b.setAttribute('data-v', String(i));
+      box.appendChild(b);
+    }
+    box.onclick = function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      settings.cores = parseInt(b.getAttribute('data-v'), 10) || 1;
+      [].forEach.call(box.children, function (c) { c.classList.toggle('on', c === b); });
+      save();
+      renderCoresHint();
+    };
+    renderCoresHint();
+  }
+
+  function renderCoresHint() {
+    var el = $('coresHint');
+    if (!el) return;
+    var n = DEVICE_CORES;
+    var mode = !WORKERS_OK ? 'الجهاز مش بيسمح بالتوازي هنا، فهيشتغل على نواة واحدة.'
+      : (settings.cores > 1 ? 'التدريب هيشتغل على ' + settings.cores + ' أنوية فعليًا.' : 'التدريب هيشتغل على نواة واحدة.');
+    el.textContent = 'جهازك فيه ' + n + ' نواة معالج. اختار كام واحدة يشتغل عليها التدريب. ' + mode;
+  }
+
   function bindSettings() {
     seg('segStart', function (v) { settings.startMode = v; save(); startGame(true); });
     seg('segTrain', function (v) { settings.trainPerGame = parseInt(v, 10) || 0; save(); });
-    seg('tAmount', function (v) { settings.trainAmount = parseInt(v, 10) || 2000; save(); });
+    seg('tAmount', function (v) {
+      settings.trainAmount = parseInt(v, 10) || 2000;
+      $('tCustom').value = '';
+      save();
+    });
+    $('tCustomGo').addEventListener('click', applyCustomAmount);
+    $('tCustom').addEventListener('keydown', function (e) { if (e.key === 'Enter') applyCustomAmount(); });
+    $('tCustom').addEventListener('input', function () { [].forEach.call($('tAmount').children, function (c) { c.classList.remove('on'); }); });
+
+    renderCorePicker();
 
     $('swThinking').checked = settings.showThinking;
     $('swThinking').addEventListener('change', function () { settings.showThinking = this.checked; save(); renderBoard(); });
