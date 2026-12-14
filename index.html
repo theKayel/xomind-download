@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XO ذكي — لعبة XO بذكاء بيتعلم منك</title>
+<style>
+  :root{--mint:#35e0b0;--amber:#ffb347;--blue:#4ea8ff}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:radial-gradient(120% 80% at 50% 0%,#151d3a,#0a0f1f 60%,#070b16);color:#eef2ff;line-height:1.9;min-height:100vh}
+  .wrap{max-width:640px;margin:0 auto;padding:34px 20px 64px}
+  .logo{width:64px;height:64px;border-radius:20px;background:linear-gradient(140deg,rgba(53,224,176,.25),rgba(139,123,255,.25));border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;margin-bottom:14px}
+  h1{font-size:29px;margin:0 0 4px}
+  .sub{color:#98a3c2;margin:0 0 26px;font-size:15px}
+  a.dl{display:block;text-align:center;background:linear-gradient(140deg,var(--mint),var(--blue));color:#06121a;text-decoration:none;font-size:20px;font-weight:800;padding:18px;border-radius:16px;box-shadow:0 18px 40px -18px rgba(53,224,176,.9)}
+  a.dl:active{transform:scale(.99)}
+  .meta{text-align:center;color:#7f8aa0;font-size:13px;margin:12px 0 30px}
+  a.play{display:block;text-align:center;color:#cfd8f5;text-decoration:none;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:13px;font-size:14px;margin:-16px 0 32px}
+  h2{font-size:18px;margin:30px 0 10px;border-bottom:1px solid rgba(255,255,255,.1);padding-bottom:8px}
+  ol,ul{padding-inline-start:22px;margin:0}
+  li{margin:10px 0;font-size:14.5px;color:#d7deef}
+  b{color:#fff}
+  .note{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 18px;margin:18px 0;color:#c3ccdb;font-size:13.5px}
+  .foot{text-align:center;color:#6f7a94;font-size:12px;margin-top:34px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo"><svg viewBox="0 0 40 40" width="40" height="40"><path d="M8 8 L18 18 M18 8 L8 18" stroke="#35e0b0" stroke-width="3.6" stroke-linecap="round" fill="none"/><circle cx="27" cy="27" r="5.2" stroke="#ffb347" stroke-width="3.6" fill="none"/></svg></div>
+  <h1>XO ذكي</h1>
+  <p class="sub">لعبة XO ضد ذكاء بيبدأ من الصفر، وبيتعلم من كل مباراة معاك.</p>
+
+  <a class="dl" href="XOMind.apk" download>نزّل التطبيق (APK)</a>
+  <p class="meta">الإصدار 1.0 — أندرويد 8 وأحدث — 58 كيلو</p>
+  <a class="play" href="play/">أو جرّبه في المتصفح دلوقتي</a>
+
+  <h2>التثبيت</h2>
+  <ol>
+    <li>اضغط زرار التنزيل اللي فوق، ولو ظهرت رسالة "مصدر غير معروف" اسمح بيها.</li>
+    <li>افتح الملف بعد التنزيل واضغط تثبيت. لو عندك نسخة قديمة متثبتة، ثبّت فوقها على طول.</li>
+    <li>افتح التطبيق والعب. أول مرة هتلاقي شرح مختصر، ولو قفلته هتلاقيه في الإعدادات.</li>
+  </ol>
+
+  <h2>اللي جواه</h2>
+  <ul>
+    <li><b>بيبدأ غبي فعلاً.</b> أول مباراة بيلعب على غير هدى لأنه لسه ميعرفش أي موقف.</li>
+    <li><b>بيتعلم من كل مباراة.</b> بعد كل مباراة بيعدّل تقييمه للمواقف اللي عدّت على اللوحة على حسب النتيجة، وبيلعب مع نفسه كذا مرة عشان يتعلم أسرع.</li>
+    <li><b>الأرقام على اللوحة</b> نسبة ثقته في كل حركة وقت دوره، وبتشوف بعينك لما يبدأ يثق في حركة الدفاع.</li>
+    <li><b>شاشة "اللي اتعلمه"</b> فيها نتايجه معاك، وعدد المواقف اللي يعرفها، وأقوى المواقف في ذاكرته.</li>
+    <li><b>وضع الشبكة العصبية</b> في الإعدادات: نفس اللعبة بس الذكاء جواه شبكة عصبية 9 ← 32 ← 1 بتشوف أوزانها وتنشيطها لحظة بلحظة.</li>
+    <li><b>زرار "امسح ذكاءه"</b> بيرجّعه صفر ويمسح كل حاجة اتعلمها.</li>
+  </ul>
+
+  <div class="note">
+    الأرقام كلها حقيقية من المباريات. مفيش أي صعوبة ثابتة متظاهرة على إنها تعلّم: لو مسحت ذكاءه هيرجع يلعب عشوائي تاني من أول وجديد.
+  </div>
+
+  <p class="foot">XO ذكي — Hossam Ahmed © 2026</p>
+</div>
+</body>
+</html>
