@@ -4,7 +4,7 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v3';
-  var VERSION = '2.1';
+  var VERSION = '2.2';
   var SPEEDS = [0.5, 1, 3, 10, 60, 400];
 
   var S = { board: new Array(9).fill(0), turn: HUMAN, over: false, line: null, winner: 0, busy: false };
@@ -208,7 +208,7 @@
       '<div><b>' + fmt(stats.games) + '</b>مباراة معاك</div>';
     var card = $('resultCard');
     card.hidden = false;
-    try { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { card.scrollIntoView(); }
+    try { card.scrollIntoView({ block: 'center', behavior: 'auto' }); } catch (e) { card.scrollIntoView(); }
   }
 
   /* ---------------- stats screen ---------------- */
@@ -360,7 +360,11 @@
       var g = brain.selfPlayGame();
       T.done++; played++;
       if (g.result === HUMAN) T.tally.x++; else if (g.result === BRAIN) T.tally.o++; else T.tally.d++;
-      if (!T.replay || gps >= 60) T.replay = { moves: g.moves, idx: gps >= 60 ? g.moves.length : 0, board: new Array(9).fill(0) };
+      if (!T.replay || gps >= 60) {
+        var fin = new Array(9).fill(0);
+        if (gps >= 60) for (var q = 0; q < g.moves.length; q++) fin[g.moves[q].a] = g.moves[q].p;
+        T.replay = { moves: g.moves, idx: gps >= 60 ? g.moves.length : 0, board: fin };
+      }
       else T.replay = { moves: g.moves, idx: 0, board: new Array(9).fill(0) };
     }
 
