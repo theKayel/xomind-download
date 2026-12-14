@@ -3,26 +3,20 @@
   'use strict';
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
-  var STORE_KEY = 'xomind.v1';
-  var VERSION = '1.3';
+  var STORE_KEY = 'xomind.v3';
+  var VERSION = '2.1';
+  var SPEEDS = [0.5, 1, 3, 10, 60, 400];
 
-  var S = {
-    board: new Array(9).fill(0),
-    turn: HUMAN,
-    over: false,
-    line: null,
-    winner: 0,
-    busy: false,
-    pendingTrain: 0
-  };
-
-  var settings = { kind: 'table', showThinking: true, startMode: 'human', trainPerGame: 40 };
+  var S = { board: new Array(9).fill(0), turn: HUMAN, over: false, line: null, winner: 0, busy: false };
+  var settings = { showThinking: true, startMode: 'human', trainPerGame: 40, trainAmount: 2000, speedIdx: 2 };
   var stats = { games: 0, you: 0, brain: 0, draws: 0, history: [] };
-  var saved = { table: null, nn: null };
+  var savedBrain = null;
   var brain = null;
   var lastInsight = '';
-
   var $ = function (id) { return document.getElementById(id); };
+  function fmt(n) { return (n || 0).toLocaleString('en-US'); }
+  function pct(v) { return Math.round(v * 100) + '%'; }
+  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
 
   /* ---------------- storage ---------------- */
   function load() {
@@ -32,39 +26,31 @@
       var o = JSON.parse(raw);
       if (o.settings) for (var k in o.settings) if (k in settings) settings[k] = o.settings[k];
       if (o.stats) stats = Object.assign(stats, o.stats);
-      if (o.brains) saved = Object.assign(saved, o.brains);
+      if (o.brain) savedBrain = o.brain;
       return true;
     } catch (e) { return false; }
   }
   function save() {
     try {
-      saved[settings.kind] = brain ? brain.toJSON() : null;
-      localStorage.setItem(STORE_KEY, JSON.stringify({ v: 1, settings: settings, stats: stats, brains: saved }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ v: 3, settings: settings, stats: stats, brain: brain ? brain.toJSON() : null }));
     } catch (e) { /* storage full or blocked: the app still plays */ }
   }
-
-  function newBrain(kind) {
-    return AI.create(kind, kind === 'nn'
-      ? { hidden: 32, lr: 0.02, trainSteps: 60, batchSize: 16, trainEps: 0.3, epsStart: 0.3, epsDecay: 0.9 }
-      : { alpha0: 0.5, alphaPow: 0.7, gamma: 0.97, trainEps: 0.3, epsStart: 0.3, epsDecay: 0.9 });
+  function newBrain() {
+    return AI.create('brain', {
+      alpha0: 0.5, alphaPow: 0.7, gamma: 0.98, depth: 1,
+      hidden: 32, lr: 0.03, passes: 3, batch: 16, distillEvery: 3,
+      epsStart: 0.3, epsDecay: 0.9, trainEps: 0.3
+    });
   }
-
   function bootBrain() {
-    brain = newBrain(settings.kind);
-    var snap = saved[settings.kind];
-    if (snap) { try { brain.load(snap); } catch (e) { brain.reset(); } }
+    brain = newBrain();
+    if (savedBrain) { try { brain.load(savedBrain); } catch (e) { brain.reset(); } }
   }
 
-  /* ---------------- small helpers ---------------- */
-  function fmt(n) { return (n || 0).toLocaleString('en-US'); }
-  function pct(v) { return Math.round(v * 100) + '%'; }
-  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
-
+  /* ---------------- board rendering ---------------- */
+  var cells = [].slice.call(document.querySelectorAll('#board .cell'));
   function xSVG() { return '<svg viewBox="0 0 100 100"><path d="M22 22 L78 78"/><path d="M78 22 L22 78"/></svg>'; }
   function oSVG() { return '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="27"/></svg>'; }
-
-  /* ---------------- rendering: board ---------------- */
-  var cells = [].slice.call(document.querySelectorAll('.cell'));
 
   function renderBoard(opts) {
     opts = opts || {};
@@ -74,25 +60,23 @@
       var c = cells[i], v = S.board[i];
       c.className = 'cell' + (v === HUMAN ? ' filled x' : v === BRAIN ? ' filled o' : '');
       if (S.over && S.line && S.line.indexOf(i) >= 0) c.className += ' win';
-      if (v === HUMAN) c.innerHTML = xSVG();
-      else if (v === BRAIN) c.innerHTML = oSVG();
-      else c.innerHTML = '';
+      c.innerHTML = v === HUMAN ? xSVG() : v === BRAIN ? oSVG() : '';
       if (ex && v === 0) {
-        var best = 0, bi = -1;
-        for (var j = 0; j < ex.moves.length; j++) if (ex.probs[ex.moves[j]] > best) { best = ex.probs[ex.moves[j]]; bi = ex.moves[j]; }
+        var best = -1;
+        for (var j = 0; j < ex.moves.length; j++) if (ex.values[ex.moves[j]] > best) best = ex.values[ex.moves[j]];
+        var isBest = ex.best.indexOf(i) >= 0;
         var badge = document.createElement('span');
-        badge.className = 'conf' + (i === bi ? ' best' : '');
+        badge.className = 'conf' + (isBest ? ' best' : '');
         badge.textContent = pct(ex.probs[i]);
         c.appendChild(badge);
       }
     }
-    if (opts.ghost >= 0) {
-      var g = cells[opts.ghost];
-      if (g) { g.classList.add('ghost'); setTimeout(function () { g.classList.remove('ghost'); }, 320); }
+    if (opts.ghost >= 0 && cells[opts.ghost]) {
+      cells[opts.ghost].classList.add('ghost');
+      setTimeout(function () { cells[opts.ghost].classList.remove('ghost'); }, 320);
     }
   }
 
-  /* ---------------- rendering: play screen text ---------------- */
   function info() { return brain.info(); }
 
   function renderPanels() {
@@ -102,20 +86,15 @@
     $('cBrain').textContent = fmt(stats.brain);
     $('cDraw').textContent = fmt(stats.draws);
 
-    $('bcKind').textContent = settings.kind === 'nn' ? 'شبكة عصبية' : 'جدول';
-    if (settings.kind === 'nn') {
-      $('bcMain').textContent = fmt(n.params);
-      $('bcMainLabel').textContent = 'وزن في الشبكة';
-    } else {
-      $('bcMain').textContent = fmt(n.positions);
-      $('bcMainLabel').textContent = 'موقف متعلّم';
-    }
+    $('bcKind').textContent = 'جدول + شبكة';
+    $('bcMain').textContent = fmt(n.positions);
+    $('bcMainLabel').textContent = 'موقف متعلّم';
     $('bcSelf').textContent = fmt(n.selfPlayGames);
     $('bcEps').textContent = pct(n.eps);
     $('epsBar').style.width = Math.max(4, Math.round(n.eps * 100)) + '%';
 
     var pill = 'لسه مبيعرفش حاجة';
-    if (n.positions > 0 || settings.kind === 'nn') {
+    if ((n.positions || 0) > 0) {
       if (stats.games === 0) pill = 'بدأ يتعلم';
       else if (stats.you > stats.brain) pill = 'بيتعلم منك';
       else if (stats.brain > stats.you) pill = 'بقى بيلعب كويس';
@@ -143,7 +122,6 @@
     brain.beginEpisode();
     renderBoard();
     renderPanels();
-    if (!silent) lastInsight = lastInsight || '';
     if (S.turn === BRAIN) {
       setStatus('بيفكر', true);
       S.busy = true;
@@ -161,11 +139,10 @@
     S.board[i] = HUMAN;
     var w = AI.winner(S.board);
     if (w || AI.isFull(S.board)) return finish(w);
-    S.turn = BRAIN;
-    S.busy = true;
+    S.turn = BRAIN; S.busy = true;
     setStatus('بيفكر', true);
     renderBoard();
-    setTimeout(brainMove, 480 + Math.random() * 240);
+    setTimeout(brainMove, 420 + Math.random() * 260);
   }
 
   function brainMove() {
@@ -176,21 +153,19 @@
     S.board[d.action] = BRAIN;
     var w = AI.winner(S.board);
     if (w || AI.isFull(S.board)) return finish(w);
-    S.turn = HUMAN;
-    S.busy = false;
+    S.turn = HUMAN; S.busy = false;
     setStatus('دورك — العب X', false);
     renderBoard({ ghost: d.action });
     renderPanels();
   }
 
   function finish(w) {
-    S.over = true;
-    S.busy = false;
+    S.over = true; S.busy = false;
     S.winner = w ? w.player : 0;
     S.line = w ? w.line : null;
-    var positionsBefore = info().positions || 0;
+    var before = info().positions || 0;
     brain.finishEpisode(S.winner);
-    var positionsAfter = info().positions || 0;
+    var after = info().positions || 0;
 
     stats.games++;
     if (S.winner === HUMAN) stats.you++;
@@ -199,67 +174,41 @@
     stats.history.push(S.winner === HUMAN ? 'w' : S.winner === BRAIN ? 'l' : 'd');
     if (stats.history.length > 60) stats.history.shift();
 
-    var learned = positionsAfter - positionsBefore;
-    var n = info();
-    var bits = [];
-    if (settings.kind === 'table') {
-      bits.push('اتعلم ' + fmt(Math.max(learned, 0)) + ' موقف جديد من المباراة دي');
-    } else {
-      bits.push('عدّل أوزان الشبكة على ' + fmt(7) + ' مواقف من المباراة دي');
-    }
+    var bits = ['اتعلم ' + fmt(Math.max(after - before, 0)) + ' موقف جديد من المباراة دي'];
     if (S.winner === BRAIN) bits.push('وكسب، فتقييمه للحركات اللي لعبها طلع.');
     else if (S.winner === HUMAN) bits.push('وخسر، فتقييمه للحركات اللي لعبها نزل.');
-    else bits.push('وتعادل، فالحركات دي بقت متعادلة في نظره.');
+    else bits.push('وتعادل.');
     lastInsight = bits.join(' ');
 
     setStatus(S.winner === HUMAN ? 'كسبت' : S.winner === BRAIN ? 'الذكاء كسب' : 'تعادل', false);
-    showResult();
     renderBoard();
     renderPanels();
     save();
     renderStats();
+    showResult();
 
     var train = settings.trainPerGame;
     if (train > 0) {
       lastInsight += ' وبعدها بيدرّب نفسه ' + fmt(train) + ' مباراة.';
       renderPanels();
+      setTimeout(function () { brain.trainSelfPlay(train); save(); renderPanels(); renderStats(); }, 900);
     }
-    if (train > 0) setTimeout(function () { trainChunk(train); }, 1500);
   }
 
   function showResult() {
     var won = S.winner === HUMAN, lost = S.winner === BRAIN;
     $('resEmoji').textContent = won ? '🎉' : lost ? '🤖' : '🤝';
     $('resTitle').textContent = won ? 'كسبت!' : lost ? 'الذكاء كسب' : 'تعادل';
-    $('resSub').textContent = won
-      ? 'خد بالك: بقى بيعرف مواقف أكتر دلوقتي.'
-      : lost ? 'اتعلم من الغلطة دي، المرة الجاية هيكون أصعب.'
-        : 'مباراة نضيفة من الطرفين.';
+    $('resSub').textContent = won ? 'خد بالك: بقى بيعرف مواقف أكتر دلوقتي.'
+      : lost ? 'اتعلم من الغلطة دي، المرة الجاية هيكون أصعب.' : 'مباراة نضيفة من الطرفين.';
     var n = info();
     $('resStats').innerHTML =
-      '<div><b>' + fmt(n.positions || n.params) + '</b>' + (settings.kind === 'nn' ? 'وزن' : 'موقف') + '</div>' +
+      '<div><b>' + fmt(n.positions) + '</b>موقف</div>' +
       '<div><b>' + fmt(n.selfPlayGames) + '</b>مباراة لوحده</div>' +
       '<div><b>' + fmt(stats.games) + '</b>مباراة معاك</div>';
     var card = $('resultCard');
     card.hidden = false;
     try { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { card.scrollIntoView(); }
-  }
-
-  /* ---------------- self-play training ---------------- */
-  function trainChunk(total, done, onDone) {
-    done = done || 0;
-    var CHUNK = 8;
-    var k = Math.min(CHUNK, total - done);
-    for (var i = 0; i < k; i++) brain.selfPlayGame();
-    done += k;
-    renderPanels();
-    if (done < total) {
-      setTimeout(function () { trainChunk(total, done, onDone); }, 16);
-    } else {
-      save();
-      renderStats();
-      if (onDone) onDone();
-    }
   }
 
   /* ---------------- stats screen ---------------- */
@@ -274,109 +223,212 @@
       el.textContent = r === 'w' ? 'أ' : r === 'l' ? 'ذ' : '=';
       strip.appendChild(el);
     });
-    $('stripHint').textContent = stats.games === 0
-      ? 'لسه مفيش مباريات.'
+    $('stripHint').textContent = stats.games === 0 ? 'لسه مفيش مباريات.'
       : 'آخر ' + hist.length + ' مباراة (أ = أنت كسبت، ذ = الذكاء كسب، = = تعادل).';
 
-    var nn = settings.kind === 'nn';
-    $('stPositions').textContent = nn ? fmt(n.params) : fmt(n.positions);
-    $('stPositionsLabel').textContent = nn ? 'وزن في الشبكة' : 'موقف متعلّم';
+    $('stPositions').textContent = fmt(n.positions);
+    $('stPositionsLabel').textContent = 'موقف متعلّم';
     $('stUpdates').textContent = fmt(n.updates);
-    $('stUpdatesLabel').textContent = nn ? 'تحديث للأوزان' : 'تعديل على تقييمه';
+    $('stUpdatesLabel').textContent = 'تعديل على تقييمه';
     $('stSelf').textContent = fmt(n.selfPlayGames);
 
     var val = brain.value(S.board, S.turn === HUMAN ? HUMAN : BRAIN);
     $('stValue').textContent = Math.abs(val) < 0.005 ? '0.00' : (val > 0 ? '+' : '') + val.toFixed(2);
-    var needle = $('valNeedle');
-    needle.style.left = 'calc(' + ((val + 1) / 2 * 100).toFixed(1) + '% - 1.5px)';
+    $('valNeedle').style.left = 'calc(' + ((val + 1) / 2 * 100).toFixed(1) + '% - 1.5px)';
 
-    $('cardTable').hidden = settings.kind !== 'table';
-    $('cardNN').hidden = settings.kind !== 'nn';
-
-    if (settings.kind === 'table') renderMinis();
-    else renderNet();
+    renderMinis(); renderNet();
   }
 
   function renderMinis() {
     var arr = [];
-    brain.table.forEach(function (v, k) { arr.push({ k: k, v: v, n: brain.visits.get(k) || 1 }); });
+    brain.table.forEach(function (v, k) { arr.push({ k: k, v: v }); });
     arr.sort(function (a, b) { return Math.abs(b.v) - Math.abs(a.v); });
-    var top = [];
-    var bestWin = arr.filter(function (x) { return x.v > 0.05; })[0];
+    var top = [], bestWin = arr.filter(function (x) { return x.v > 0.05; })[0];
     var bestLoss = arr.filter(function (x) { return x.v < -0.05; })[0];
     if (bestWin) top.push(bestWin);
     if (bestLoss) top.push(bestLoss);
     for (var q = 0; q < arr.length && top.length < 3; q++) if (top.indexOf(arr[q]) < 0) top.push(arr[q]);
     var box = $('minis');
     box.innerHTML = '';
-    if (!top.length) {
-      box.innerHTML = '<p class="hint" style="grid-column:1/-1">لسه متعلمش أي موقف. العب مباراة أو درّبه.</p>';
-      return;
-    }
+    if (!top.length) { box.innerHTML = '<p class="hint" style="grid-column:1/-1">لسه متعلمش أي موقف. العب مباراة أو درّبه.</p>'; return; }
     top.forEach(function (t) {
       var d = document.createElement('div');
       d.className = 'mini';
       var g = '<div class="grid">';
       for (var i = 0; i < 9; i++) {
-        var ch = t.k[i];
+        var ch = t.k.charAt(i);
         g += '<i class="' + (ch === '1' ? 'x' : ch === '2' ? 'o' : '') + '">' + (ch === '1' ? 'X' : ch === '2' ? 'O' : '') + '</i>';
       }
-      g += '</div>';
-      d.innerHTML = g + '<b>' + (t.v >= 0 ? '+' : '') + t.v.toFixed(2) + '</b>';
+      d.innerHTML = g + '</div><b>' + (t.v >= 0 ? '+' : '') + t.v.toFixed(2) + '</b>';
       box.appendChild(d);
     });
   }
 
   function renderNet() {
     var H = brain.hidden, f = brain.forward(S.board, S.turn === HUMAN ? HUMAN : BRAIN);
-    var W = 320, HT = 190;
-    var inX = 24, hidX = 165, outX = 300;
+    var W = 320, HT = 190, inX = 24, hidX = 165, outX = 300;
     var inYs = [], hidYs = [];
     for (var i = 0; i < 9; i++) inYs.push(14 + i * (HT - 26) / 8);
     for (var k = 0; k < H; k++) hidYs.push(10 + k * (HT - 20) / (H - 1));
     var svg = '<svg class="net" viewBox="0 0 ' + W + ' ' + HT + '" preserveAspectRatio="xMidYMid meet">';
-    // edges input -> hidden
     for (var a = 0; a < 9; a++) {
       for (var b = 0; b < H; b++) {
-        var w = brain.w1[a * H + b];
-        var mag = Math.min(1, Math.abs(w) * 2.2);
+        var w = brain.w1[a * H + b], mag = Math.min(1, Math.abs(w) * 2.2);
         if (mag < 0.06) continue;
         svg += '<line x1="' + inX + '" y1="' + inYs[a].toFixed(1) + '" x2="' + hidX + '" y2="' + hidYs[b].toFixed(1) +
           '" stroke="' + (w > 0 ? '#4ea8ff' : '#ff6b6b') + '" stroke-width="' + (0.3 + mag * 0.9).toFixed(2) +
           '" stroke-opacity="' + (0.05 + mag * 0.35).toFixed(2) + '"/>';
       }
     }
-    // edges hidden -> output
     for (var b2 = 0; b2 < H; b2++) {
-      var w2 = brain.w2[b2];
-      var m2 = Math.min(1, Math.abs(w2) * 2.2);
+      var w2 = brain.w2[b2], m2 = Math.min(1, Math.abs(w2) * 2.2);
       if (m2 < 0.06) continue;
       svg += '<line x1="' + hidX + '" y1="' + hidYs[b2].toFixed(1) + '" x2="' + outX + '" y2="' + (HT / 2) +
         '" stroke="' + (w2 > 0 ? '#4ea8ff' : '#ff6b6b') + '" stroke-width="' + (0.3 + m2).toFixed(2) +
         '" stroke-opacity="' + (0.06 + m2 * 0.4).toFixed(2) + '"/>';
     }
-    // input nodes
     for (var c = 0; c < 9; c++) {
       var val = f.e[c];
-      var fill = val > 0 ? '#35e0b0' : val < 0 ? '#ffb347' : 'rgba(255,255,255,.16)';
-      svg += '<circle cx="' + inX + '" cy="' + inYs[c].toFixed(1) + '" r="3.4" fill="' + fill + '"/>';
+      svg += '<circle cx="' + inX + '" cy="' + inYs[c].toFixed(1) + '" r="3.4" fill="' +
+        (val > 0 ? '#35e0b0' : val < 0 ? '#ffb347' : 'rgba(255,255,255,.16)') + '"/>';
     }
-    // hidden nodes
     for (var d2 = 0; d2 < H; d2++) {
       var hv = f.h[d2];
-      var op = 0.25 + Math.abs(hv) * 0.75;
       svg += '<circle cx="' + hidX + '" cy="' + hidYs[d2].toFixed(1) + '" r="3.2" fill="' + (hv >= 0 ? '#35e0b0' : '#ffb347') +
-        '" fill-opacity="' + op.toFixed(2) + '"/>';
+        '" fill-opacity="' + (0.25 + Math.abs(hv) * 0.75).toFixed(2) + '"/>';
     }
-    // output node
     svg += '<circle cx="' + outX + '" cy="' + (HT / 2) + '" r="9" fill="none" stroke="#eef2ff" stroke-width="1.4" stroke-opacity=".6"/>';
-    svg += '<circle cx="' + outX + '" cy="' + (HT / 2) + '" r="' + (3 + Math.abs(f.out) * 6).toFixed(1) + '" fill="' + (f.out >= 0 ? '#35e0b0' : '#ff6b6b') + '"/>';
-    svg += '</svg>';
+    svg += '<circle cx="' + outX + '" cy="' + (HT / 2) + '" r="' + (3 + Math.abs(f.out) * 6).toFixed(1) + '" fill="' + (f.out >= 0 ? '#35e0b0' : '#ff6b6b') + '"/></svg>';
     $('net').innerHTML = svg;
     $('nnShape').textContent = '9 مدخلات ← ' + H + ' خلية مخفية ← 1 مخرج، ' + fmt(9 * H + H + H + 1) + ' وزن';
+    var exact = brain.value(S.board, S.turn === HUMAN ? HUMAN : BRAIN);
     $('nnOut').textContent = (f.out >= 0 ? '+' : '') + f.out.toFixed(2);
+    $('stExact').textContent = Math.abs(exact) < 0.005 ? '0.00' : (exact > 0 ? '+' : '') + exact.toFixed(2);
     $('nnLoss').textContent = (brain.lossEMA || 0).toFixed(3);
-    $('nnUpd').textContent = fmt(brain.updates);
+  }
+
+  /* ---------------- training screen ---------------- */
+  var T = { running: false, paused: false, total: 0, done: 0, t0: 0, lastTs: 0, carry: 0, rate: 0,
+    tally: { x: 0, o: 0, d: 0 }, replay: null, acc: 0, samples: [] };
+  var tCells = [].slice.call(document.querySelectorAll('#trainBoard .cell'));
+
+  function speedLabel(i) {
+    var v = SPEEDS[i];
+    if (v < 1) return 'مباراة كل ثانيتين';
+    return v + (v === 1 ? ' مباراة/ث' : ' مباراة/ث');
+  }
+
+  function renderTrainBoard(b) {
+    for (var i = 0; i < 9; i++) {
+      var c = tCells[i], v = b[i];
+      c.className = 'cell' + (v === HUMAN ? ' filled x' : v === BRAIN ? ' filled o' : '');
+      c.innerHTML = v === HUMAN ? xSVG() : v === BRAIN ? oSVG() : '';
+    }
+  }
+
+  function updateTrainUI() {
+    var n = info();
+    $('tGames').textContent = fmt(T.done);
+    $('tRate').textContent = fmt(Math.round(T.rate));
+    $('tX').textContent = fmt(T.tally.x);
+    $('tO').textContent = fmt(T.tally.o);
+    $('tD').textContent = fmt(T.tally.d);
+    $('tLoss').textContent = (brain.lossEMA || 0).toFixed(2);
+    var p = T.total ? Math.min(100, T.done / T.total * 100) : 0;
+    $('tBar').style.width = p.toFixed(1) + '%';
+    var left = Math.max(0, T.total - T.done);
+    var eta = T.rate > 0 ? Math.round(left / T.rate) : 0;
+    $('tProgressText').textContent = T.running || T.paused
+      ? fmt(T.done) + ' من ' + fmt(T.total) + ' مباراة' + (T.paused ? ' — متوقف مؤقت' : (eta ? ' — باقي ~' + eta + ' ثانية' : ''))
+      : (T.done ? 'خلص: ' + fmt(T.done) + ' مباراة.' : 'اختار عدد المباريات واضغط ابدأ.');
+  }
+
+  function trainFrame(ts) {
+    if (!T.running || T.paused) return;
+    if (!T.lastTs) T.lastTs = ts;
+    var dt = Math.min(0.2, (ts - T.lastTs) / 1000) || 0.016;
+    T.lastTs = ts;
+    var gps = SPEEDS[settings.speedIdx];
+    var want = T.carry + gps * dt;
+    var n = Math.floor(want);
+    T.carry = want - n;
+    if (n === 0 && gps < 1 && Math.random() < want) n = 1;
+
+    var budget = performance.now() + 14;
+    var played = 0;
+    while (played < n && T.done < T.total && performance.now() < budget) {
+      var g = brain.selfPlayGame();
+      T.done++; played++;
+      if (g.result === HUMAN) T.tally.x++; else if (g.result === BRAIN) T.tally.o++; else T.tally.d++;
+      if (!T.replay || gps >= 60) T.replay = { moves: g.moves, idx: gps >= 60 ? g.moves.length : 0, board: new Array(9).fill(0) };
+      else T.replay = { moves: g.moves, idx: 0, board: new Array(9).fill(0) };
+    }
+
+    if (T.replay) {
+      var mps = Math.min(45, Math.max(1.2, gps * 7));
+      T.acc += mps * dt;
+      var steps = Math.floor(T.acc);
+      if (steps > 0) {
+        T.acc -= steps;
+        for (var i = 0; i < steps && T.replay.idx < T.replay.moves.length; i++) {
+          var m = T.replay.moves[T.replay.idx++];
+          T.replay.board[m.a] = m.p;
+        }
+      }
+      renderTrainBoard(T.replay.board);
+    }
+
+    var now = performance.now();
+    T.samples.push({ t: now, d: T.done });
+    while (T.samples.length > 2 && now - T.samples[0].t > 1200) T.samples.shift();
+    var s0 = T.samples[0];
+    T.rate = (now - s0.t) > 200 ? (T.done - s0.d) / ((now - s0.t) / 1000) : 0;
+
+    updateTrainUI();
+    if (T.done >= T.total) return finishTraining();
+    T.timer = setTimeout(function () { trainFrame(performance.now()); }, 16);
+  }
+
+  function startTraining() {
+    T.total = settings.trainAmount;
+    T.done = 0; T.tally = { x: 0, o: 0, d: 0 }; T.rate = 0; T.carry = 0;
+    T.samples = []; T.lastTs = 0; T.replay = null; T.acc = 0;
+    T.running = true; T.paused = false;
+    $('tStart').hidden = true; $('tPause').hidden = false; $('tStop').hidden = false;
+    $('tPause').textContent = 'إيقاف مؤقت';
+    renderTrainBoard(new Array(9).fill(0));
+    updateTrainUI();
+    if (T.timer) clearTimeout(T.timer);
+    T.timer = setTimeout(function () { trainFrame(performance.now()); }, 16);
+  }
+
+  function finishTraining() {
+    T.running = false; T.paused = false;
+    $('tStart').hidden = false; $('tPause').hidden = true; $('tStop').hidden = true;
+    $('tStart').textContent = 'درّب كمان';
+    T.rate = 0;
+    updateTrainUI();
+    save(); renderPanels(); renderStats();
+    $('tProgressText').textContent = 'خلص: ' + fmt(T.done) + ' مباراة. روح لـ«اللي اتعلمه» وشوف الفرق.';
+  }
+
+  function pauseTraining() {
+    if (!T.running) return;
+    if (T.timer) { clearTimeout(T.timer); T.timer = null; }
+    T.paused = !T.paused;
+    $('tPause').textContent = T.paused ? 'كمّل' : 'إيقاف مؤقت';
+    if (!T.paused) { T.lastTs = 0; T.timer = setTimeout(function () { trainFrame(performance.now()); }, 16); }
+    updateTrainUI();
+    save();
+  }
+
+  function stopTraining() {
+    if (T.timer) { clearTimeout(T.timer); T.timer = null; }
+    T.running = false; T.paused = false;
+    $('tStart').hidden = false; $('tPause').hidden = true; $('tStop').hidden = true;
+    $('tStart').textContent = 'ابدأ التدريب';
+    updateTrainUI();
+    save(); renderPanels(); renderStats();
   }
 
   /* ---------------- settings wiring ---------------- */
@@ -391,63 +443,47 @@
   }
 
   function bindSettings() {
-    seg('segKind', function (v) {
-      if (v === settings.kind) return;
-      saved[settings.kind] = brain.toJSON();
-      settings.kind = v;
-      bootBrain();
-      save();
-      startGame(true);
-      lastInsight = v === 'nn'
-        ? 'بقى عنده شبكة عصبية: 9 مدخلات و32 خلية مخفية. بيعيد تعلّم تقييمه من جديد.'
-        : 'بقى بيستخدم الجدول: بيحفظ كل موقف على حدة وبيتعلم أسرع.';
-      renderPanels(); renderStats();
-      setStatus(S.turn === HUMAN ? 'دورك — العب X' : 'بيفكر', S.turn === BRAIN);
-    });
     seg('segStart', function (v) { settings.startMode = v; save(); startGame(true); });
     seg('segTrain', function (v) { settings.trainPerGame = parseInt(v, 10) || 0; save(); });
+    seg('tAmount', function (v) { settings.trainAmount = parseInt(v, 10) || 2000; save(); });
 
     $('swThinking').checked = settings.showThinking;
-    $('swThinking').addEventListener('change', function () {
-      settings.showThinking = this.checked;
-      save(); renderBoard();
-    });
+    $('swThinking').addEventListener('change', function () { settings.showThinking = this.checked; save(); renderBoard(); });
 
-    $('btnTrainNow').addEventListener('click', function () {
-      if (S.busy) return;
-      var total = 500, st = $('trainStatus');
-      st.textContent = 'بيدرّب نفسه… 0 / ' + total;
-      this.disabled = true;
-      var self = this;
-      trainChunk(total, 0, function () {
-        st.textContent = 'خلص. بيلعب مع نفسه ' + fmt(info().selfPlayGames) + ' مباراة لحد دلوقتي.';
-        self.disabled = false;
-      });
-      var iv = setInterval(function () {
-        var m = /(\d+)/.exec(st.textContent);
-        var cur = m ? parseInt(m[1], 10) : 0;
-        if (cur >= total || !self.disabled) { clearInterval(iv); return; }
-      }, 400);
+    $('btnTrainNow').addEventListener('click', function () { showScreen('train'); });
+    $('trainClose').addEventListener('click', function () { stopTraining(); showScreen('settings'); });
+    $('tStart').addEventListener('click', startTraining);
+    $('tPause').addEventListener('click', pauseTraining);
+    $('tStop').addEventListener('click', stopTraining);
+
+    var sp = $('tSpeed');
+    sp.value = settings.speedIdx;
+    $('tSpeedLabel').textContent = speedLabel(settings.speedIdx);
+    sp.addEventListener('input', function () {
+      settings.speedIdx = parseInt(this.value, 10) || 0;
+      $('tSpeedLabel').textContent = speedLabel(settings.speedIdx);
+      save();
     });
 
     $('btnReset').addEventListener('click', function () { $('confirmSheet').hidden = false; });
     $('confirmCancel').addEventListener('click', function () { $('confirmSheet').hidden = true; });
     $('confirmReset').addEventListener('click', function () {
       brain.reset();
-      saved = { table: null, nn: null };
+      savedBrain = null;
       stats = { games: 0, you: 0, brain: 0, draws: 0, history: [] };
+      T.done = 0; T.tally = { x: 0, o: 0, d: 0 }; T.replay = null;
       lastInsight = 'اتمسح كل حاجة. الذكاء رجع صفر، وأول مباراة هيلعبها عشوائي.';
       save();
       $('confirmSheet').hidden = true;
       startGame(true);
-      renderPanels(); renderStats();
+      renderPanels(); renderStats(); updateTrainUI();
       setStatus('دورك — العب X', false);
-      $('trainStatus').textContent = '';
     });
 
     $('btnHow').addEventListener('click', function () { $('helpSheet').hidden = false; });
     $('helpBtn').addEventListener('click', function () { $('helpSheet').hidden = false; });
     $('helpClose').addEventListener('click', function () { $('helpSheet').hidden = true; });
+    $('helpSheet').addEventListener('click', function (e) { if (e.target === this) this.hidden = true; });
 
     function nextGame() {
       $('resultCard').hidden = true;
@@ -456,9 +492,6 @@
     }
     $('btnNext').addEventListener('click', nextGame);
     $('btnNextStats').addEventListener('click', function () { showScreen('stats'); });
-    $('helpSheet').addEventListener('click', function (e) {
-      if (e.target === this) this.hidden = true;
-    });
 
     [].forEach.call(document.querySelectorAll('.tab'), function (t) {
       t.addEventListener('click', function () { showScreen(t.getAttribute('data-screen')); });
@@ -474,6 +507,7 @@
     });
     if (name === 'stats') renderStats();
     if (name === 'play') renderBoard();
+    if (name === 'train') updateTrainUI();
     window.scrollTo(0, 0);
   }
 
@@ -493,13 +527,12 @@
       c.addEventListener('click', function () { humanMove(parseInt(c.getAttribute('data-i'), 10)); });
     });
     $('verNum').textContent = VERSION;
-    renderPanels();
-    renderStats();
+    renderPanels(); renderStats(); updateTrainUI();
     startGame(true);
-    if (!had || stats.games === 0) {
-      setTimeout(function () { $('helpSheet').hidden = false; }, 400);
-    }
-    document.addEventListener('visibilitychange', function () { if (document.hidden) save(); });
+    if (!had || stats.games === 0) setTimeout(function () { $('helpSheet').hidden = false; }, 400);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { if (T.running && !T.paused) pauseTraining(); save(); }
+    });
     window.addEventListener('pagehide', save);
   }
 
