@@ -275,12 +275,15 @@
       ? 'لسه مفيش مباريات.'
       : 'آخر ' + hist.length + ' مباراة (أ = أنت كسبت، ذ = الذكاء كسب، = = تعادل).';
 
-    $('stPositions').textContent = settings.kind === 'nn' ? fmt(n.params) : fmt(n.positions);
+    var nn = settings.kind === 'nn';
+    $('stPositions').textContent = nn ? fmt(n.params) : fmt(n.positions);
+    $('stPositionsLabel').textContent = nn ? 'وزن في الشبكة' : 'موقف متعلّم';
     $('stUpdates').textContent = fmt(n.updates);
+    $('stUpdatesLabel').textContent = nn ? 'تحديث للأوزان' : 'تعديل على تقييمه';
     $('stSelf').textContent = fmt(n.selfPlayGames);
 
     var val = brain.value(S.board, S.turn === HUMAN ? HUMAN : BRAIN);
-    $('stValue').textContent = (val >= 0 ? '+' : '') + val.toFixed(2);
+    $('stValue').textContent = Math.abs(val) < 0.005 ? '0.00' : (val > 0 ? '+' : '') + val.toFixed(2);
     var needle = $('valNeedle');
     needle.style.left = 'calc(' + ((val + 1) / 2 * 100).toFixed(1) + '% - 1.5px)';
 
