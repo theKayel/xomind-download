@@ -197,6 +197,7 @@
     opts = opts || {};
     this.kind = 'brain';
     this.depth = opts.depth != null ? opts.depth : 3;
+    this.mode = opts.mode === 'learn' ? 'learn' : 'perfect';
     this.gamma = opts.gamma != null ? opts.gamma : 0.98;
     this.alpha0 = opts.alpha0 != null ? opts.alpha0 : 0.5;
     this.alphaPow = opts.alphaPow != null ? opts.alphaPow : 0.7;
@@ -294,6 +295,7 @@
       var s;
       if (WIN1[child]) s = 1;
       else if (FULLC[child]) s = 0;
+      else if (this.mode === 'learn') s = -this.tbl[CANON[FLIP[child]]];
       else s = -exactValue(FLIP[child]);
       nodes++;
       vals[a] = s;
