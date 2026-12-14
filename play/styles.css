@@ -36,8 +36,6 @@ body { position: relative; overflow-x: hidden; }
 .b1 { width: 260px; height: 260px; background: #35e0b0; top: -90px; right: -70px; animation: float1 14s ease-in-out infinite; }
 .b2 { width: 230px; height: 230px; background: #8b7bff; bottom: 8%; left: -90px; animation: float2 17s ease-in-out infinite; }
 .b3 { width: 190px; height: 190px; background: #ffb347; top: 42%; right: -100px; opacity: .22; animation: float1 19s ease-in-out infinite reverse; }
-.grid-art { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .05; }
-.grid-art path { stroke: #fff; stroke-width: .35; fill: none; }
 @keyframes float1 { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-16px, 22px, 0) scale(1.08); } }
 @keyframes float2 { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(18px, -18px, 0) scale(1.06); } }
 
