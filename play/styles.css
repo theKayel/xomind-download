@@ -1,4 +1,6 @@
 /* XO Mind — interface */
+[hidden] { display: none !important; }
+html { background: #0a0f1f; }
 :root {
   --bg1: #0a0f1f;
   --bg2: #131a35;
@@ -28,7 +30,7 @@ html, body {
   overscroll-behavior: none;
 }
 
-body { position: relative; overflow-x: hidden; }
+body { position: relative; overflow-x: hidden; background: #0a0f1f; }
 
 /* ---------- background art ---------- */
 .bg-art { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
