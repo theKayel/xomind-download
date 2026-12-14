@@ -169,7 +169,7 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 700; }
 .valrow b { display: block; font-size: clamp(15px, 4.2vw, 18px); }
 .valrow span { font-size: 10.5px; color: var(--muted); }
 .vbar {
-  position: relative; height: 26px; border-radius: 999px; margin: 4px 0 10px;
+  position: relative; height: 26px; border-radius: 999px; margin: 4px 0 10px; direction: ltr;
   background: linear-gradient(90deg, rgba(255, 107, 107, .35), rgba(255, 255, 255, .07), rgba(53, 224, 176, .35));
   display: flex; align-items: center; justify-content: space-between; padding: 0 10px;
   font-size: 10px; color: #b9c3de;
