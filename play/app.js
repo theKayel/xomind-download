@@ -298,7 +298,12 @@
     var arr = [];
     brain.table.forEach(function (v, k) { arr.push({ k: k, v: v, n: brain.visits.get(k) || 1 }); });
     arr.sort(function (a, b) { return Math.abs(b.v) - Math.abs(a.v); });
-    var top = arr.slice(0, 3);
+    var top = [];
+    var bestWin = arr.filter(function (x) { return x.v > 0.05; })[0];
+    var bestLoss = arr.filter(function (x) { return x.v < -0.05; })[0];
+    if (bestWin) top.push(bestWin);
+    if (bestLoss) top.push(bestLoss);
+    for (var q = 0; q < arr.length && top.length < 3; q++) if (top.indexOf(arr[q]) < 0) top.push(arr[q]);
     var box = $('minis');
     box.innerHTML = '';
     if (!top.length) {
