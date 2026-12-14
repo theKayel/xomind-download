@@ -255,7 +255,6 @@ input[type="checkbox"]:checked::after { transform: translateX(-21px); }
 .overlay {
   position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
   background: rgba(6, 9, 18, .88); backdrop-filter: blur(6px); padding: 20px;
-  animation: fadeIn .2s ease both;
 }
 .overlay[hidden] { display: none; }
 .result-card, .sheet-card {
@@ -264,7 +263,7 @@ input[type="checkbox"]:checked::after { transform: translateX(-21px); }
   animation: popIn .3s cubic-bezier(.2, .9, .3, 1.2) both;
 }
 .sheet-card { text-align: right; max-height: 84vh; overflow-y: auto; }
-@keyframes popIn { from { opacity: 0; transform: scale(.92) translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes popIn { from { transform: scale(.94) translateY(8px); } to { transform: none; } }
 .result-emoji { font-size: 46px; line-height: 1; margin-bottom: 8px; animation: bounce .9s ease infinite alternate; }
 @keyframes bounce { from { transform: translateY(0) scale(1); } to { transform: translateY(-7px) scale(1.06); } }
 .result-card h2 { font-size: 22px; margin: 0 0 6px; }
