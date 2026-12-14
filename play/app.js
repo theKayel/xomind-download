@@ -4,8 +4,8 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v3';
-  var VERSION = '2.3';
-  var SPEEDS = [0.5, 1, 3, 10, 60, 400];
+  var VERSION = '2.5';
+  var SPEEDS = [0.5, 1, 3, 10, 60, 400, 2000, 8000];
 
   var S = { board: new Array(9).fill(0), turn: HUMAN, over: false, line: null, winner: 0, busy: false };
   var settings = { showThinking: true, startMode: 'human', trainPerGame: 40, trainAmount: 2000, speedIdx: 2 };
@@ -165,7 +165,7 @@
 
   function brainMove() {
     if (S.over) return;
-    var d = brain.pick(S.board, BRAIN, true);
+    var d = brain.pick(S.board, BRAIN, false);
     if (d.action < 0) return finish(null);
     brain.record(S.board, BRAIN, d.action);
     S.board[d.action] = BRAIN;
@@ -259,7 +259,10 @@
 
   function renderMinis() {
     var arr = [];
-    brain.table.forEach(function (v, k) { arr.push({ k: k, v: v }); });
+    for (var q0 = 0; q0 < brain.seenN; q0++) {
+      var cc = brain.seen[q0];
+      arr.push({ c: cc, v: brain.tbl[cc] });
+    }
     arr.sort(function (a, b) { return Math.abs(b.v) - Math.abs(a.v); });
     var top = [], bestWin = arr.filter(function (x) { return x.v > 0.05; })[0];
     var bestLoss = arr.filter(function (x) { return x.v < -0.05; })[0];
@@ -273,9 +276,10 @@
       var d = document.createElement('div');
       d.className = 'mini';
       var g = '<div class="grid">';
+      var bd = AI.boardFromCode(t.c);
       for (var i = 0; i < 9; i++) {
-        var ch = t.k.charAt(i);
-        g += '<i class="' + (ch === '1' ? 'x' : ch === '2' ? 'o' : '') + '">' + (ch === '1' ? 'X' : ch === '2' ? 'O' : '') + '</i>';
+        var ch = bd[i];
+        g += '<i class="' + (ch === 1 ? 'x' : ch === 2 ? 'o' : '') + '">' + (ch === 1 ? 'X' : ch === 2 ? 'O' : '') + '</i>';
       }
       d.innerHTML = g + '</div><b>' + (t.v >= 0 ? '+' : '') + t.v.toFixed(2) + '</b>';
       box.appendChild(d);
