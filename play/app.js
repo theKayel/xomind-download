@@ -4,11 +4,11 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v3';
-  var VERSION = '2.7';
+  var VERSION = '2.8';
   var SPEEDS = [0.125, 0.5, 1, 3, 10, 60, 400, 2000, 8000];
 
   var S = { board: new Array(9).fill(0), turn: HUMAN, over: false, line: null, winner: 0, busy: false };
-  var settings = { showThinking: true, startMode: 'human', trainPerGame: 40, trainAmount: 2000, speedIdx: 3, cores: 1 };
+  var settings = { showThinking: true, startMode: 'human', trainPerGame: 40, trainAmount: 2000, speedIdx: 3, cores: 1, mode: 'perfect' };
   var DEVICE_CORES = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? Math.max(1, navigator.hardwareConcurrency | 0) : 1;
   var WORKERS_OK = (typeof Worker !== 'undefined') && (typeof location === 'undefined' || location.protocol !== 'file:');
   var stats = { games: 0, you: 0, brain: 0, draws: 0, history: [] };
@@ -43,10 +43,18 @@
     epsStart: 0.3, epsDecay: 0.9, trainEps: 0.3
   };
   function newBrain() {
-    return AI.create('brain', BRAIN_OPTS);
+    var o = {};
+    for (var k in BRAIN_OPTS) if (Object.prototype.hasOwnProperty.call(BRAIN_OPTS, k)) o[k] = BRAIN_OPTS[k];
+    o.mode = settings.mode;
+    return AI.create('brain', o);
+  }
+  function applyMode() {
+    if (!brain) return;
+    brain.mode = settings.mode === 'learn' ? 'learn' : 'perfect';
   }
   function bootBrain() {
     brain = newBrain();
+    applyMode();
     if (savedBrain) { try { brain.load(savedBrain); } catch (e) { brain.reset(); } }
   }
 
@@ -581,6 +589,22 @@
     $('tCustom').addEventListener('input', function () { [].forEach.call($('tAmount').children, function (c) { c.classList.remove('on'); }); });
 
     renderCorePicker();
+    (function () {
+      var box = $('segMode');
+      if (!box) return;
+      [].forEach.call(box.children, function (c) { c.classList.toggle('on', c.getAttribute('data-v') === settings.mode); });
+    })();
+
+    seg('segMode', function (v) {
+      settings.mode = v;
+      applyMode();
+      save();
+      var el = $('modeHint');
+      if (el) el.textContent = v === 'learn'
+        ? 'دلوقتي بيلعب على اللي اتعلمه بس: بيبدأ مايعرفش حاجة فبيغلط ويخسر، وبيبقى أقوى كل ما تدرّبه. درّبه من شاشة التدريب.'
+        : 'دلوقتي بيحسب كل الخطوط لحد آخر اللعبة، فمستحيل يخسر. اللي اتعلمه لسه بيتحسب في اختياره بين الحركات المتساوية.';
+    });
+    $('segMode').setAttribute('data-mode', settings.mode);
 
     $('swThinking').checked = settings.showThinking;
     $('swThinking').addEventListener('change', function () { settings.showThinking = this.checked; save(); renderBoard(); });
