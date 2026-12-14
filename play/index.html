@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>XO ذكي</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="bg-art" aria-hidden="true">
+  <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+  <svg class="grid-art" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <path d="M0 25 H100 M0 50 H100 M0 75 H100 M25 0 V100 M50 0 V100 M75 0 V100" />
+  </svg>
+</div>
+
+<main id="app">
+
+  <!-- ============ play ============ -->
+  <section class="screen active" id="screen-play">
+    <header class="top">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 40 40"><path class="lx" d="M8 8 L18 18 M18 8 L8 18"/><circle class="lo" cx="27" cy="27" r="5.2"/></svg>
+        </div>
+        <div>
+          <h1>XO ذكي</h1>
+          <p class="tag">بيتعلم من كل مباراة</p>
+        </div>
+      </div>
+      <button class="icon-btn" id="helpBtn" aria-label="إزاي بيفكر">؟</button>
+    </header>
+
+    <div class="turnbar">
+      <span id="statusText" class="status">دورك</span>
+      <span class="pill" id="learnPill">لسه مبيعرفش حاجة</span>
+    </div>
+
+    <div class="board-shell">
+      <div class="board" id="board">
+        <button class="cell" data-i="0"></button><button class="cell" data-i="1"></button><button class="cell" data-i="2"></button>
+        <button class="cell" data-i="3"></button><button class="cell" data-i="4"></button><button class="cell" data-i="5"></button>
+        <button class="cell" data-i="6"></button><button class="cell" data-i="7"></button><button class="cell" data-i="8"></button>
+      </div>
+    </div>
+
+    <p class="insight" id="insight">أول مباراة: هيلعب على غير هدى، وبعدها يبدأ يتعلم.</p>
+
+    <div class="chips">
+      <div class="chip"><b id="cGames">0</b><span>مباريات</span></div>
+      <div class="chip win"><b id="cYou">0</b><span>كسبت</span></div>
+      <div class="chip loss"><b id="cBrain">0</b><span>الذكاء</span></div>
+      <div class="chip draw"><b id="cDraw">0</b><span>تعادل</span></div>
+    </div>
+
+    <div class="brain-card">
+      <div class="bc-head">
+        <span class="bc-title">اللي اتعلمه</span>
+        <span class="bc-kind" id="bcKind">جدول</span>
+      </div>
+      <div class="bc-row">
+        <div class="bc-stat"><b id="bcMain">0</b><span id="bcMainLabel">موقف متعلّم</span></div>
+        <div class="bc-stat"><b id="bcSelf">0</b><span>مباراة تدريب لوحده</span></div>
+        <div class="bc-stat"><b id="bcEps">30%</b><span>نسبة التجربة</span></div>
+      </div>
+      <div class="meter"><i id="epsBar"></i></div>
+    </div>
+  </section>
+
+  <!-- ============ what it learned ============ -->
+  <section class="screen" id="screen-stats">
+    <header class="top">
+      <div><h1>اللي اتعلمه</h1><p class="tag">أرقام حقيقية من المباريات</p></div>
+    </header>
+
+    <div class="card">
+      <h2>نتايجه معاك</h2>
+      <div class="strip" id="resultStrip"></div>
+      <p class="hint" id="stripHint">لسه مفيش مباريات.</p>
+    </div>
+
+    <div class="card">
+      <h2>تقييمه للمواقف</h2>
+      <div class="valrow">
+        <div><b id="stPositions">0</b><span>موقف متعلّم</span></div>
+        <div><b id="stUpdates">0</b><span>تعديل على تقييمه</span></div>
+        <div><b id="stSelf">0</b><span>مباراة مع نفسه</span></div>
+      </div>
+      <div class="vbar"><span class="neg">-1 خسران</span><i id="valNeedle"></i><span class="pos">كسبان +1</span></div>
+      <p class="hint">تقييمه للموقف الحالي على اللوحة: <b id="stValue">0.00</b></p>
+    </div>
+
+    <div class="card" id="cardTable">
+      <h2>مواقف بيعرفها كويس</h2>
+      <div class="minis" id="minis"></div>
+      <p class="hint">كل لوحة صغيرة = موقف تعلّم قيمته من المباريات (من -1 لـ +1 للاعب اللي دوره).</p>
+    </div>
+
+    <div class="card" id="cardNN" hidden>
+      <h2>الشبكة العصبية</h2>
+      <p class="hint" id="nnShape">9 مدخلات ← 32 خلية مخفية ← 1 مخرج</p>
+      <div class="net" id="net"></div>
+      <div class="valrow">
+        <div><b id="nnOut">0.00</b><span>توقّعها للموقف</span></div>
+        <div><b id="nnLoss">0.00</b><span>خطأ التدريب</span></div>
+        <div><b id="nnUpd">0</b><span>تحديث للأوزان</span></div>
+      </div>
+      <p class="hint">الخطوط الأزرق وزن موجب والأحمر سالب، وسمكها على قد قوته. الخلايا بتنوّر على قد تنشيطها للموقف الحالي.</p>
+    </div>
+  </section>
+
+  <!-- ============ settings ============ -->
+  <section class="screen" id="screen-settings">
+    <header class="top">
+      <div><h1>الإعدادات</h1><p class="tag">تحكم في ذكائه</p></div>
+    </header>
+
+    <div class="card">
+      <h2>طريقة التعلم</h2>
+      <div class="seg" id="segKind">
+        <button data-v="table" class="on">جدول</button>
+        <button data-v="nn">شبكة عصبية</button>
+      </div>
+      <p class="hint" id="kindHint">الجدول بيحفظ كل موقف على حدة، فبيتعلم أسرع ويلعب أقوى. الشبكة العصبية بتتوقع التقييم بوزن ٩ مدخلات، بتتعلم أبطأ بس بتشوفها بتفكر لحظة بلحظة.</p>
+    </div>
+
+    <div class="card">
+      <h2>اللعب</h2>
+      <label class="row">
+        <span>إظهار تفكيره على اللوحة<small>نسبة ثقته في كل حركة</small></span>
+        <input type="checkbox" id="swThinking" checked>
+      </label>
+      <div class="row col">
+        <span>مين يبدأ</span>
+        <div class="seg small" id="segStart">
+          <button data-v="human" class="on">أنت</button>
+          <button data-v="brain">الذكاء</button>
+          <button data-v="alt">بالتبادل</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>التدريب</h2>
+      <div class="row col">
+        <span>بيلعب مع نفسه بعد كل مباراة<small>ده اللي بيخليه يتعلم بسرعة</small></span>
+        <div class="seg small" id="segTrain">
+          <button data-v="0">مقفول</button>
+          <button data-v="20">شوية</button>
+          <button data-v="40" class="on">متوسط</button>
+          <button data-v="100">كتير</button>
+        </div>
+      </div>
+      <button class="btn ghost" id="btnTrainNow">درّبه ٥٠٠ مباراة دلوقتي</button>
+      <p class="hint" id="trainStatus"></p>
+    </div>
+
+    <div class="card danger">
+      <h2>مسح الذكاء</h2>
+      <p class="hint">بيرجّعه صفر: ينسى كل المواقف وكل النتايج، ويرجع يلعب عشوائي من أول وجديد.</p>
+      <button class="btn danger" id="btnReset">امسح ذكاءه</button>
+    </div>
+
+    <div class="card">
+      <h2>إزاي بيفكر</h2>
+      <button class="btn ghost" id="btnHow">افتح الشرح</button>
+      <p class="about">XO ذكي — الإصدار <span id="verNum">1.0</span><br>Hossam Ahmed © 2026</p>
+    </div>
+  </section>
+</main>
+
+<!-- ============ tab bar ============ -->
+<nav class="tabbar">
+  <button class="tab" data-screen="settings" aria-label="الإعدادات">
+    <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.7-1.2-2-3.4-2 .8a7.6 7.6 0 0 0-2.6-1.5L14.2 3h-4l-.3 2.2A7.6 7.6 0 0 0 7.3 6.7l-2-.8-2 3.4 1.7 1.2a7.6 7.6 0 0 0 0 3L3.3 14.8l2 3.4 2-.8a7.6 7.6 0 0 0 2.6 1.5L10.2 21h4l.3-2.2a7.6 7.6 0 0 0 2.6-1.5l2 .8 2-3.4z"/></svg>
+    <span>الإعدادات</span>
+  </button>
+  <button class="tab main on" data-screen="play" aria-label="اللعب">
+    <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>
+    <span>اللعب</span>
+  </button>
+  <button class="tab" data-screen="stats" aria-label="اللي اتعلمه">
+    <svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+    <span>اللي اتعلمه</span>
+  </button>
+</nav>
+
+<!-- ============ result overlay ============ -->
+<div class="overlay" id="resultOverlay" hidden>
+  <div class="result-card">
+    <div class="result-emoji" id="resEmoji">🎉</div>
+    <h2 id="resTitle">كسبت!</h2>
+    <p id="resSub" class="hint"></p>
+    <div class="result-stats" id="resStats"></div>
+    <button class="btn primary" id="btnAgain">مباراة تانية</button>
+    <button class="btn ghost" id="btnSeeLearn">شوف اللي اتعلمه</button>
+  </div>
+</div>
+
+<!-- ============ help sheet ============ -->
+<div class="overlay sheet" id="helpSheet" hidden>
+  <div class="sheet-card">
+    <h2>إزاي الذكاء ده بيتعلم</h2>
+    <ol class="how">
+      <li><b>بيقيّم كل موقف</b> برقم من ‎-1 (خسران) لـ ‎+1 (كسبان). أول ما تفتح التطبيق كل المواقف عنده صفر، فبيلعب عشوائي.</li>
+      <li><b>بيختار حركته</b> إنه يشوف كل خانة فاضية ويقيّم الموقف اللي هيسيبه وراه، وبيلعب أحسنهم.</li>
+      <li><b>بعد كل مباراة</b> بيعدّل تقييمه لكل المواقف اللي عدّت على اللوحة على حسب النتيجة: اللي وصّله للفوز يرفعه، واللي وصّله للخسارة ينزّله.</li>
+      <li><b>وبيلعب مع نفسه</b> بعد كل مباراة كذا مرة، عشان يشوف مواقف أكتر ويتعلم أسرع. عدد المباريات اللي بيلعبها لوحده بتشوفه في شاشة "اللي اتعلمه".</li>
+      <li><b>الأرقام اللي على اللوحة</b> نسبة ثقته في كل حركة وقت دوره. لو كل الخانات زي بعض، معناها لسه ميعرفش الموقف ده.</li>
+      <li><b>زرار "امسح ذكاءه"</b> في الإعدادات بيرجّعه صفر تاني لو عايز تبدأ التجربة من أول.</li>
+    </ol>
+    <button class="btn primary" id="helpClose">فهمت</button>
+  </div>
+</div>
+
+<!-- ============ reset confirm ============ -->
+<div class="overlay sheet" id="confirmSheet" hidden>
+  <div class="sheet-card">
+    <h2>متأكد؟</h2>
+    <p class="hint">هينسى كل حاجة اتعلمها: المواقف، النتايج، وعدد المباريات. مفيش رجوع.</p>
+    <button class="btn danger" id="confirmReset">امسح كل حاجة</button>
+    <button class="btn ghost" id="confirmCancel">لا، سيبها</button>
+  </div>
+</div>
+
+<!-- ============ force update ============ -->
+<div class="overlay" id="forceUpdate" hidden>
+  <div class="result-card">
+    <div class="result-emoji">⬆️</div>
+    <h2>لازم تحدّث</h2>
+    <p class="hint">فيه نسخة أحدث من XO ذكي. نزّلها من الصفحة عشان تكمّل.</p>
+    <button class="btn primary" id="btnUpdate">افتح صفحة التحميل</button>
+  </div>
+</div>
+
+<script src="ai.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
