@@ -130,7 +130,7 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 700; }
   border-radius: 20px; padding: 16px 16px 14px; margin: 14px 0 2px; text-align: center;
 }
 .resultcard h2 { font-size: 19px; margin: 2px 0 4px; }
-.rc-emoji { font-size: 34px; line-height: 1.1; }
+.rc-emoji { height: 46px; display: flex; align-items: center; justify-content: center; }
 .btn.small { padding: 11px; font-size: 13px; font-weight: 700; }
 .resultcard .btn { margin-top: 10px; }
 
