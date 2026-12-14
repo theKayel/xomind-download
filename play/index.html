@@ -41,7 +41,11 @@
       </div>
     </div>
 
-    <div class="nextbar" id="nextBar" hidden>
+    <div class="resultcard" id="resultCard" hidden>
+      <div class="rc-emoji" id="resEmoji">🎉</div>
+      <h2 id="resTitle">كسبت!</h2>
+      <p class="hint" id="resSub"></p>
+      <div class="result-stats" id="resStats"></div>
       <button class="btn primary" id="btnNext">مباراة تانية</button>
       <button class="btn ghost small" id="btnNextStats">شوف اللي اتعلمه</button>
     </div>
@@ -186,18 +190,6 @@
     <span>اللي اتعلمه</span>
   </button>
 </nav>
-
-<!-- ============ result overlay ============ -->
-<div class="overlay" id="resultOverlay" hidden>
-  <div class="result-card">
-    <div class="result-emoji" id="resEmoji">🎉</div>
-    <h2 id="resTitle">كسبت!</h2>
-    <p id="resSub" class="hint"></p>
-    <div class="result-stats" id="resStats"></div>
-    <button class="btn primary" id="btnAgain">مباراة تانية</button>
-    <button class="btn ghost" id="btnSeeLearn">شوف اللي اتعلمه</button>
-  </div>
-</div>
 
 <!-- ============ help sheet ============ -->
 <div class="overlay sheet" id="helpSheet" hidden>
