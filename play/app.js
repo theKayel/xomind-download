@@ -4,7 +4,7 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v3';
-  var VERSION = '2.6';
+  var VERSION = '2.7';
   var SPEEDS = [0.125, 0.5, 1, 3, 10, 60, 400, 2000, 8000];
 
   var S = { board: new Array(9).fill(0), turn: HUMAN, over: false, line: null, winner: 0, busy: false };
@@ -542,7 +542,7 @@
     box.innerHTML = '';
     for (var i = 1; i <= max; i++) {
       var b = document.createElement('button');
-      b.textContent = i === 1 ? '1 (أنوي واحد)' : String(i);
+      b.textContent = i === 1 ? 'نواة واحدة' : (i + ' أنوية');
       if (i === settings.cores) b.className = 'on';
       b.setAttribute('data-v', String(i));
       box.appendChild(b);
@@ -562,9 +562,10 @@
     var el = $('coresHint');
     if (!el) return;
     var n = DEVICE_CORES;
-    var mode = !WORKERS_OK ? 'الجهاز مش بيسمح بالتوازي هنا، فهيشتغل على نواة واحدة.'
+    var mode = !WORKERS_OK ? 'التوازي مش متاح هنا، فهيشتغل على نواة واحدة.'
       : (settings.cores > 1 ? 'التدريب هيشتغل على ' + settings.cores + ' أنوية فعليًا.' : 'التدريب هيشتغل على نواة واحدة.');
-    el.textContent = 'جهازك فيه ' + n + ' نواة معالج. اختار كام واحدة يشتغل عليها التدريب. ' + mode;
+    var have = n === 1 ? 'نواة واحدة' : (n + ' أنوية معالج');
+    el.textContent = 'جهازك فيه ' + have + '. اختار كام واحدة يشتغل عليها التدريب. ' + mode;
   }
 
   function bindSettings() {
