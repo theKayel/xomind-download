@@ -4,7 +4,7 @@
   var AI = window.XOAI;
   var HUMAN = 1, BRAIN = 2;
   var STORE_KEY = 'xomind.v1';
-  var VERSION = '1.1';
+  var VERSION = '1.2';
 
   var S = {
     board: new Array(9).fill(0),
@@ -139,6 +139,7 @@
     if (settings.startMode === 'brain') first = BRAIN;
     else if (settings.startMode === 'alt') first = (stats.games % 2 === 1) ? BRAIN : HUMAN;
     S.turn = first;
+    $('nextBar').hidden = true;
     brain.beginEpisode();
     renderBoard();
     renderPanels();
@@ -212,6 +213,7 @@
     lastInsight = bits.join(' ');
 
     setStatus(S.winner === HUMAN ? 'كسبت' : S.winner === BRAIN ? 'الذكاء كسب' : 'تعادل', false);
+    $('nextBar').hidden = false;   // always reachable, whatever happens to the overlay
     renderBoard();
     renderPanels();
     save();
@@ -446,9 +448,20 @@
     $('helpBtn').addEventListener('click', function () { $('helpSheet').hidden = false; });
     $('helpClose').addEventListener('click', function () { $('helpSheet').hidden = true; });
 
-    $('btnAgain').addEventListener('click', function () {
+    function nextGame() {
       $('resultOverlay').hidden = true;
+      $('nextBar').hidden = true;
       startGame(true);
+      setStatus(S.turn === HUMAN ? 'دورك — العب X' : 'بيفكر', S.turn === BRAIN);
+    }
+    $('btnAgain').addEventListener('click', nextGame);
+    $('btnNext').addEventListener('click', nextGame);
+    $('btnNextStats').addEventListener('click', function () { showScreen('stats'); });
+    $('resultOverlay').addEventListener('click', function (e) {
+      if (e.target === this) this.hidden = true;   // tapping the backdrop never traps the player
+    });
+    $('helpSheet').addEventListener('click', function (e) {
+      if (e.target === this) this.hidden = true;
     });
     $('btnSeeLearn').addEventListener('click', function () {
       $('resultOverlay').hidden = true;
