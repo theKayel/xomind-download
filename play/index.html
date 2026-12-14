@@ -102,17 +102,66 @@
       <p class="hint">كل لوحة صغيرة = موقف تعلّم قيمته من المباريات (من -1 لـ +1 للاعب اللي دوره).</p>
     </div>
 
-    <div class="card" id="cardNN" hidden>
+    <div class="card" id="cardNN">
       <h2>الشبكة العصبية</h2>
       <p class="hint" id="nnShape">9 مدخلات ← 32 خلية مخفية ← 1 مخرج</p>
       <div class="net" id="net"></div>
       <div class="valrow">
         <div><b id="nnOut">0.00</b><span>توقّعها للموقف</span></div>
-        <div><b id="nnLoss">0.00</b><span>خطأ التدريب</span></div>
-        <div><b id="nnUpd">0</b><span>تحديث للأوزان</span></div>
+        <div><b id="stExact">0.00</b><span>التقييم الدقيق</span></div>
+        <div><b id="nnLoss">0.00</b><span>خطأ التوقّع</span></div>
       </div>
+      <p class="hint">كل ما خطأ التوقّع يقل، معناها الشبكة بقت أقرب لتقييم الجدول. القرار نفسه بيتاخد من التقييم الدقيق.</p>
       <p class="hint">الخطوط الأزرق وزن موجب والأحمر سالب، وسمكها على قد قوته. الخلايا بتنوّر على قد تنشيطها للموقف الحالي.</p>
     </div>
+  </section>
+
+
+  <!-- ============ training / timelapse ============ -->
+  <section class="screen" id="screen-train">
+    <header class="top">
+      <div><h1>التدريب</h1><p class="tag">شوفه وهو بيلعب مع نفسه ويتعلم</p></div>
+      <button class="icon-btn" id="trainClose" aria-label="رجوع">✕</button>
+    </header>
+
+    <div class="train-wrap">
+      <div class="board mini-board" id="trainBoard">
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+      </div>
+      <div class="train-stats">
+        <div><b id="tGames">0</b><span>مباراة</span></div>
+        <div><b id="tRate">0</b><span>مباراة/ث</span></div>
+        <div><b id="tX">0</b><span>X كسب</span></div>
+        <div><b id="tO">0</b><span>O كسب</span></div>
+        <div><b id="tD">0</b><span>تعادل</span></div>
+        <div><b id="tLoss">—</b><span>خطأ التوقع</span></div>
+      </div>
+    </div>
+
+    <div class="progress"><i id="tBar"></i></div>
+    <p class="hint" id="tProgressText">اختار عدد المباريات واضغط ابدأ.</p>
+
+    <div class="card">
+      <h2>سرعة التدريب والمشاهدة</h2>
+      <input type="range" id="tSpeed" min="0" max="5" step="1" value="2">
+      <div class="speed-row"><span>أبطأ</span><b id="tSpeedLabel">3 مباراة/ث</b><span>أسرع</span></div>
+    </div>
+
+    <div class="card">
+      <h2>عدد المباريات</h2>
+      <div class="seg small" id="tAmount">
+        <button data-v="500">500</button>
+        <button data-v="2000" class="on">2000</button>
+        <button data-v="10000">10000</button>
+        <button data-v="50000">50000</button>
+      </div>
+    </div>
+
+    <button class="btn primary" id="tStart">ابدأ التدريب</button>
+    <button class="btn ghost" id="tPause" hidden>إيقاف مؤقت</button>
+    <button class="btn ghost" id="tStop" hidden>خلص كفاية</button>
   </section>
 
   <!-- ============ settings ============ -->
@@ -122,12 +171,8 @@
     </header>
 
     <div class="card">
-      <h2>طريقة التعلم</h2>
-      <div class="seg" id="segKind">
-        <button data-v="table" class="on">جدول</button>
-        <button data-v="nn">شبكة عصبية</button>
-      </div>
-      <p class="hint" id="kindHint">الجدول بيحفظ كل موقف على حدة، فبيتعلم أسرع ويلعب أقوى. الشبكة العصبية بتتوقع التقييم بوزن ٩ مدخلات، بتتعلم أبطأ بس بتشوفها بتفكر لحظة بلحظة.</p>
+      <h2>دماغه</h2>
+      <p class="hint">تقييمه بيتحفظ في <b>جدول دقيق</b> لكل موقف شافه، والقرار بيتاخد منه. وجنب الجدول <b>شبكة عصبية</b> بتتعلم تتوقع نفس التقييم — بتشوفها بتقرب منه في شاشة «اللي اتعلمه».</p>
     </div>
 
     <div class="card">
@@ -149,16 +194,16 @@
     <div class="card">
       <h2>التدريب</h2>
       <div class="row col">
-        <span>بيلعب مع نفسه بعد كل مباراة<small>ده اللي بيخليه يتعلم بسرعة</small></span>
+        <span>بيلعب مع نفسه بعد كل مباراة<small>تعلّم هادي وانت بتلعب</small></span>
         <div class="seg small" id="segTrain">
           <button data-v="0">مقفول</button>
-          <button data-v="20">شوية</button>
+          <button data-v="10">شوية</button>
           <button data-v="40" class="on">متوسط</button>
-          <button data-v="100">كتير</button>
+          <button data-v="150">كتير</button>
         </div>
       </div>
-      <button class="btn ghost" id="btnTrainNow">درّبه ٥٠٠ مباراة دلوقتي</button>
-      <p class="hint" id="trainStatus"></p>
+      <button class="btn" id="btnTrainNow">افتح التدريب وشوفه بيتعلم</button>
+      <p class="hint">شاشة تدريب كاملة: تختار آلاف المباريات، تشوفه بيلعب مع نفسه، وتتحكم في سرعة المشاهدة.</p>
     </div>
 
     <div class="card danger">
@@ -196,12 +241,12 @@
   <div class="sheet-card">
     <h2>إزاي الذكاء ده بيتعلم</h2>
     <ol class="how">
-      <li><b>بيقيّم كل موقف</b> برقم من ‎-1 (خسران) لـ ‎+1 (كسبان). أول ما تفتح التطبيق كل المواقف عنده صفر، فبيلعب عشوائي.</li>
-      <li><b>بيختار حركته</b> إنه يشوف كل خانة فاضية ويقيّم الموقف اللي هيسيبه وراه، وبيلعب أحسنهم.</li>
-      <li><b>بعد كل مباراة</b> بيعدّل تقييمه لكل المواقف اللي عدّت على اللوحة على حسب النتيجة: اللي وصّله للفوز يرفعه، واللي وصّله للخسارة ينزّله.</li>
-      <li><b>وبيلعب مع نفسه</b> بعد كل مباراة كذا مرة، عشان يشوف مواقف أكتر ويتعلم أسرع. عدد المباريات اللي بيلعبها لوحده بتشوفه في شاشة "اللي اتعلمه".</li>
+      <li><b>بيقيّم كل موقف</b> برقم من ‎-1 (خسران) لـ ‎+1 (كسبان). أول ما تفتح التطبيق كل المواقف عنده صفر، فبيلعب على غير هدى.</li>
+      <li><b>بيختار حركته</b> إنه يحسب كام نقلة لقدام ويسند التقييم على اللي اتعلمه، فمش بيغلط في حاجة قدامه على طول.</li>
+      <li><b>بعد كل مباراة</b> بيعدّل تقييمه لكل المواقف اللي عدّت على اللوحة على حسب النتيجة، وبعدها بيرجع يحسب المواقف اللي يعرفها من تاني — يعني بيصحّح نفسه من الآخر لورا، مش بس بيسجّل مين كسب.</li>
+      <li><b>شاشة التدريب</b>: بتختار آلاف المباريات وهو بيلعب مع نفسه، وبتشوف اللوحة بتتحرك قدامك، وبتتحكم في السرعة من مباراة كل ثانيتين لحد مئات المباريات في الثانية.</li>
       <li><b>الأرقام اللي على اللوحة</b> نسبة ثقته في كل حركة وقت دوره. لو كل الخانات زي بعض، معناها لسه ميعرفش الموقف ده.</li>
-      <li><b>زرار "امسح ذكاءه"</b> في الإعدادات بيرجّعه صفر تاني لو عايز تبدأ التجربة من أول.</li>
+      <li><b>زرار "امسح ذكاءه"</b> في الإعدادات بيرجّعه صفر تاني لو عايز تبدأ من أول.</li>
     </ol>
     <button class="btn primary" id="helpClose">فهمت</button>
   </div>
